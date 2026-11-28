@@ -458,7 +458,7 @@ public class TrinetraBridgeHelper {
             per.put("V-071", TrinetraTopologyBuilder.exposedInterfaces(e.getValue(), "V-071"));
             blast.put(e.getKey(), per);
             Map<String, Object> full = new LinkedHashMap<>();
-            for (String vc : new String[]{"V-003", "V-006", "V-013", "V-057", "V-071"}) {
+            for (String vc : new String[]{"V-003", "V-006", "V-013", "V-057", "V-071", "V-108"}) {
                 full.put(vc, TrinetraTopologyBuilder.blastPaths(e.getValue(), vc));
             }
             blastPaths.put(e.getKey(), full);

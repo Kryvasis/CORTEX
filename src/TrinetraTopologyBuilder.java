@@ -130,6 +130,7 @@ public class TrinetraTopologyBuilder {
         boolean wantsTelnet = Set.of("V-003", "V-071").contains(vc);
         boolean wantsHttp = Set.of("V-003", "V-071").contains(vc);
         boolean wantsSnmp = Set.of("V-003", "V-057").contains(vc);
+        boolean wantsSg = Set.of("V-108").contains(vc);
         // 1) per-interface allowaccess (FortiOS-authoritative)
         for (SecurityBaseline.InterfaceInfo ii : b.interfaces) {
             boolean hit = (wantsTelnet && ii.allowaccess.contains("telnet"))
@@ -162,6 +163,32 @@ public class TrinetraTopologyBuilder {
                 p.put("evidence", ae.evidence);
                 p.put("exposed_via", exposedVia(ae.iface.isEmpty() ? "(unbound ACL)" : ae.iface, "", b));
                 p.put("sensitive", anyAny);
+                paths.add(p);
+            }
+        }
+        // 2b) AWS security-group open ingress (V-108): 0.0.0.0/0 on sensitive ports
+        if (wantsSg && Boolean.TRUE.equals(b.networkSegmentation.publicSensitiveIngress)) {
+            String sg = (b.hostname == null || b.hostname.isEmpty()) ? "(security group)" : b.hostname;
+            for (String ev : b.networkSegmentation.evidence) {
+                Map<String, Object> p = new LinkedHashMap<>();
+                p.put("interface", sg);
+                p.put("acl", sg); p.put("rule", ev);
+                p.put("via", "SG ingress open to 0.0.0.0/0");
+                p.put("effect", vc + " reachable via " + sg);
+                p.put("evidence", ev);
+                p.put("exposed_via", new ArrayList<>(java.util.List.of(sg, "subnet " + ("0.0.0.0/0"))));
+                p.put("sensitive", true);
+                paths.add(p);
+                if (paths.size() >= 5) break;
+            }
+            if (paths.isEmpty()) {
+                Map<String, Object> p = new LinkedHashMap<>();
+                p.put("interface", sg);
+                p.put("via", "SG ingress open to 0.0.0.0/0");
+                p.put("effect", vc + " reachable via " + sg);
+                p.put("evidence", new ArrayList<>());
+                p.put("exposed_via", new ArrayList<>(java.util.List.of(sg)));
+                p.put("sensitive", true);
                 paths.add(p);
             }
         }

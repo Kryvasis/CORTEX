@@ -8,10 +8,20 @@ OUT_DIR       := out
 .DEFAULT_GOAL := help
 
 # -- Phony targets ------------------------------------------------
-.PHONY: start compile clean rebuild install uninstall doctor test-gemini help test-java test-cpp test
+.PHONY: start compile clean rebuild install uninstall doctor test-gemini help test-java test-cpp test build-ui build_UI
 
 start:
 	python3 start_backend.py
+
+# ================================================================
+# build-ui -- lint then build the React workspace (fails fast on lint)
+# ================================================================
+build-ui:
+	cd frontend && { test -d node_modules || npm ci; } && npm run lint && npm run build
+	@echo "Build successful: frontend/dist/"
+
+# Alias for convenience (same recipe as build-ui)
+build_UI: build-ui
 
 # -- Java unit tests ----------------------------------------------
 # Test classes with a main() entry point.  TrinetraChainStressWorker is
@@ -33,6 +43,7 @@ help:
 	@echo "  make start        Build and start the Cortex workspace (Linux/WSL)"
 	@echo ""
 	@echo "  make compile      Build Java classes to $(OUT_DIR)/"
+	@echo "  make build-ui     Lint then build the React workspace to frontend/dist/"
 	@echo "  make clean        Remove $(OUT_DIR)/ directory"
 	@echo "  make rebuild      Clean + compile"
 	@echo "  make install      Install 'trinetra' as global command"
