@@ -12,6 +12,7 @@ import ActiveSession from './components/ActiveSession'
 import WorkspaceErrorBoundary from './components/WorkspaceErrorBoundary'
 import ActivityConsole from './components/ActivityConsole'
 import AssuranceView from './pages/AssuranceView'
+import TopologyView from './pages/TopologyView'
 import { sessionSearch } from './utils/activeSession'
 
 const API = '/api'
@@ -22,6 +23,7 @@ const NAV_ITEMS = [
   { to: '/results', label: 'Results' },
   { to: '/training', label: 'Training' },
   { to: '/devices', label: 'Devices' },
+  { to: '/topology', label: 'Topology' },
   //{ to: '/assurance', label: 'Assurance' },
   { to: '/system', label: 'System' },
 ]
@@ -32,6 +34,7 @@ const TITLES = {
   '/results': 'Results & evidence',
   '/training': 'Training Loop',
   '/devices': 'Session Devices',
+  '/topology': 'Topology & blast-radius',
   '/dashboard': 'Overview',
   '/system': 'System Status',
   '/assurance': 'Assurance & Verification',
@@ -114,6 +117,7 @@ function WorkspaceShell({ addToast, sessionBanner }) {
             <Route path="/results" element={<ResultsView api={API} toast={addToast} />} />
             <Route path="/training" element={<TrainingView api={API} toast={addToast} />} />
             <Route path="/devices" element={<SessionDevicesView api={API} toast={addToast} />} />
+            <Route path="/topology" element={<TopologyView api={API} toast={addToast} />} />
             <Route path="/dashboard" element={<OverviewView api={API} />} />
             <Route path="/system" element={<DashboardView api={API} toast={addToast} />} />
             <Route path="/assurance" element={<AssuranceView api={API} toast={addToast} />} />

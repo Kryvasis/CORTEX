@@ -68,6 +68,17 @@ public class PaloAltoBaselineAdapter {
                 b.managementPlane.execTimeoutEvidence.add(evidence);
                 if ("0".equals(mIdle.group(1))) b.evidenceLines.add(evidence);
             }
+            // Interfaces + hostname (solid)
+            java.util.regex.Matcher mHost = java.util.regex.Pattern.compile("(?i)set\\s+deviceconfig\\s+system\\s+hostname\\s+(\\S+)").matcher(line);
+            if (mHost.find() && b.hostname.isEmpty()) b.hostname = mHost.group(1);
+            java.util.regex.Matcher mIf = java.util.regex.Pattern.compile("(?i)set\\s+network\\s+interface\\s+(?:ethernet\\s+)?(\\S+)\\s+.*ip\\s+(\\d+\\.\\d+\\.\\d+\\.\\d+)").matcher(line);
+            if (mIf.find()) {
+                String ifn = mIf.group(1); String ip = mIf.group(2);
+                SecurityBaseline.InterfaceInfo found = null;
+                for (SecurityBaseline.InterfaceInfo ii : b.interfaces) if (ii.name.equals(ifn)) { found = ii; break; }
+                if (found == null) { found = new SecurityBaseline.InterfaceInfo(); found.name = ifn; b.interfaces.add(found); }
+                if (found.ip.isEmpty()) { found.ip = ip; found.evidence.add(evidence); }
+            }
 
             // Admin users — set mgt-config users admin password
             Matcher mUser = Pattern.compile("(?i)set\\s+mgt-config\\s+users\\s+(\\S+)\\s+.*").matcher(line);
@@ -106,10 +117,10 @@ public class PaloAltoBaselineAdapter {
 
             // Syslog — PAN-OS: set log-setting syslog
             if (ll.contains("syslog") && ll.contains("set ")) {
-                Matcher mHost = Pattern.compile("(?i)server\\s+(\\S+)").matcher(line);
-                if (mHost.find()) {
+                Matcher mSysHost = Pattern.compile("(?i)server\\s+(\\S+)").matcher(line);
+                if (mSysHost.find()) {
                     b.logging.enabled = true;
-                    b.logging.hosts.add(mHost.group(1));
+                    b.logging.hosts.add(mSysHost.group(1));
                     b.logging.evidence.add(evidence);
                     b.evidenceLines.add(evidence);
                 } else if (ll.contains("syslog")) {

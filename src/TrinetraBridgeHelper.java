@@ -47,6 +47,21 @@ public class TrinetraBridgeHelper {
                 case "nlp-suggest":
                     handleNlpSuggest(args);
                     break;
+                case "remediation-plan":
+                    handleRemediationPlan(args);
+                    break;
+                case "remediation-preview":
+                    handleRemediationPreview(args);
+                    break;
+                case "topology":
+                    handleTopology(args);
+                    break;
+                case "remediation-apply":
+                    handleRemediationApply(args);
+                    break;
+                case "remediation-plan-stored":
+                    handleRemediationPlanStored(args);
+                    break;
                 default:
                     System.err.println("Unknown command: " + cmd);
                     System.exit(1);
@@ -295,6 +310,163 @@ public class TrinetraBridgeHelper {
             out.put("nlp", null);
             out.put("note", "LLM unavailable or low confidence — use KNN advisory or manual mapping");
         }
+        System.out.println(TrinetraJson.prettyJson(out));
+    }
+
+    // ── cmdc-04+23: file-relative remediation plan (no persistence, no chain write) ──
+    private static void handleRemediationPlan(String[] args) {
+        if (args.length < 4) {
+            System.err.println("Usage: TrinetraBridgeHelper remediation-plan <vendor> <config_file> <vcodes_csv>");
+            System.exit(1);
+        }
+        String vendor = args[1];
+        String config = TrinetraCommon.readFileIfExists(Path.of(args[2]));
+        if (config == null) { System.err.println("Config file not found"); System.exit(1); }
+        List<String> vcodes = new ArrayList<>();
+        for (String s : args[3].split(",")) { s = s.trim(); if (!s.isEmpty()) vcodes.add(s); }
+        List<TrinetraRemediationPlanner.Plan> plans = TrinetraRemediationPlanner.plan(config, vendor, vcodes);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (TrinetraRemediationPlanner.Plan p : plans) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("vcode", p.vcode); m.put("vendor", p.vendor);
+            m.put("patch_unified_diff", p.patchUnifiedDiff != null ? p.patchUnifiedDiff : "");
+            m.put("target_lines", p.targetLines); m.put("rationale", p.rationale);
+            m.put("guidance", p.guidance); m.put("skipped_idempotent", p.skippedIdempotent);
+            out.add(m);
+        }
+        System.out.println(TrinetraJson.prettyJson(Map.of("plans", out, "validated_by", "java-only")));
+    }
+
+    // ── cmdc-25: in-memory preview (never writes chain) ──
+    private static void handleRemediationPreview(String[] args) {
+        if (args.length < 4) {
+            System.err.println("Usage: TrinetraBridgeHelper remediation-preview <vendor> <orig_file> <patched_file> <vcodes_csv>");
+            System.exit(1);
+        }
+        String vendor = args[1];
+        String orig = TrinetraCommon.readFileIfExists(Path.of(args[2]));
+        String patched = TrinetraCommon.readFileIfExists(Path.of(args[3]));
+        if (orig == null || patched == null) { System.err.println("Config file not found"); System.exit(1); }
+        List<String> vcodes = new ArrayList<>();
+        for (String s : args[4].split(",")) { s = s.trim(); if (!s.isEmpty()) vcodes.add(s); }
+        List<Map<String, Object>> validations = new ArrayList<>();
+        boolean allPass = true;
+        for (String vc : vcodes) {
+            Map<String, Object> vr = TrinetraRemediationPlanner.validate(orig, patched, vendor, vc);
+            validations.add(new LinkedHashMap<>(Map.of("vcode", vc.toUpperCase(java.util.Locale.ROOT), "validation", vr)));
+            if (!Boolean.TRUE.equals(vr.get("pass"))) allPass = false;
+        }
+        // Parse baselines reflectively (vendor dispatch duplicated minimally: reuse planner parse via validate path)
+        // For preview aggregation, re-evaluate via planner.preview using parsed baselines:
+        java.util.Map<String, Object> preview = new LinkedHashMap<>();
+        try {
+            // Reconstruct baselines by calling adapter dispatch through validate internals:
+            // simplest: parse via Cisco/Juniper/FortiOS dispatch copy
+            SecurityBaseline before = parseVendorForPreview(orig, vendor);
+            SecurityBaseline after = parseVendorForPreview(patched, vendor);
+            preview = TrinetraRemediationPlanner.preview(vendor, before, after, vcodes, orig, patched);
+        } catch (Exception e) {
+            preview.put("error", e.getMessage());
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("validations", validations);
+        out.put("all_pass", allPass);
+        out.put("preview", preview);
+        out.put("validated_by", "java-only");
+        System.out.println(TrinetraJson.prettyJson(out));
+    }
+
+    private static void handleRemediationApply(String[] args) {
+        if (args.length < 4) { System.err.println("Usage: TrinetraBridgeHelper remediation-apply <vendor> <config_file> <vcodes_csv>"); System.exit(1); }
+        String vendor = args[1];
+        String config = TrinetraCommon.readFileIfExists(Path.of(args[2]));
+        if (config == null) { System.err.println("Config file not found"); System.exit(1); }
+        java.util.List<String> vcodes = new java.util.ArrayList<>();
+        for (String s : args[3].split(",")) { s = s.trim(); if (!s.isEmpty()) vcodes.add(s); }
+        String patched = TrinetraRemediationPlanner.buildPatched(config, vendor, vcodes);
+        java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("patched_config", patched);
+        System.out.println(TrinetraJson.prettyJson(out));
+    }
+
+    private static String loadStoredConfig(String session, String deviceId) {
+        String san = TrinetraCommon.sanitizeName(session);
+        String safe = TrinetraCommon.sanitizeName(deviceId);
+        java.nio.file.Path art = TrinetraCommon.sessionArtifactsDir(san);
+        for (String cand : new String[]{safe + "_uploaded_config.txt", safe + "_config.txt"}) {
+            String c = TrinetraCommon.readFileIfExists(art.resolve(cand));
+            if (c != null && !c.isBlank()) return c;
+        }
+        try (java.util.stream.Stream<java.nio.file.Path> s = java.nio.file.Files.list(art)) {
+            java.util.List<java.nio.file.Path> all = s.toList();
+            all.sort((a, b2) -> Long.compare(b2.toFile().lastModified(), a.toFile().lastModified()));
+            for (java.nio.file.Path f : all) {
+                if (f.getFileName().toString().startsWith(safe)) {
+                    String c = TrinetraCommon.readFileIfExists(f);
+                    if (c != null && !c.isBlank() && c.length() <= 1024 * 1024) return c;
+                }
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private static void handleRemediationPlanStored(String[] args) {
+        if (args.length < 4) { System.err.println("Usage: TrinetraBridgeHelper remediation-plan-stored <session> <device> <vcodes_csv> [vendor]"); System.exit(1); }
+        String session = args[1]; String device = args[2]; String vcodes = args[3];
+        String vendor = args.length >= 5 ? args[4] : "";
+        String config = loadStoredConfig(session, device);
+        if (config == null) { System.err.println("No stored config for device: " + device); System.exit(2); }
+        if (vendor == null || vendor.isBlank() || vendor.equalsIgnoreCase("auto")) {
+            Map<String, String> vm = TrinetraSession.getAllDeviceVendors(TrinetraCommon.sanitizeName(session));
+            vendor = vm.getOrDefault(device, "cisco");
+        }
+        List<String> vcs = new java.util.ArrayList<>();
+        for (String s : vcodes.split(",")) { s = s.trim(); if (!s.isEmpty()) vcs.add(s); }
+        List<TrinetraRemediationPlanner.Plan> plans = TrinetraRemediationPlanner.plan(config, vendor, vcs);
+        java.util.List<Map<String, Object>> out = new java.util.ArrayList<>();
+        for (TrinetraRemediationPlanner.Plan pl : plans) {
+            Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("vcode", pl.vcode); m.put("vendor", pl.vendor);
+            m.put("patch_unified_diff", pl.patchUnifiedDiff != null ? pl.patchUnifiedDiff : "");
+            m.put("target_lines", pl.targetLines); m.put("rationale", pl.rationale);
+            m.put("guidance", pl.guidance); m.put("skipped_idempotent", pl.skippedIdempotent);
+            out.add(m);
+        }
+        System.out.println(TrinetraJson.prettyJson(Map.of("plans", out, "validated_by", "java-only", "source", "stored-artifact")));
+    }
+
+    private static SecurityBaseline parseVendorForPreview(String config, String vendor) {        String v = vendor == null ? "" : vendor.toLowerCase(java.util.Locale.ROOT);
+        if (v.contains("cisco")) return CiscoBaselineAdapter.parse(config, vendor);
+        if (v.contains("juniper") || v.contains("junos")) return JuniperBaselineAdapter.parse(config, vendor);
+        if (v.contains("forti")) return FortiGateBaselineAdapter.parse(config, vendor);
+        if (v.contains("palo") || v.contains("pan-os")) return PaloAltoBaselineAdapter.parse(config, vendor);
+        if (v.contains("sonic")) return SonicBaselineAdapter.parse(config, vendor);
+        if (v.contains("aws")) return AwsBaselineAdapter.parse(config, vendor);
+        return CiscoBaselineAdapter.parse(config, vendor);
+    }
+
+    private static void handleTopology(String[] args) {
+        if (args.length < 2) { System.err.println("Usage: TrinetraBridgeHelper topology <session>"); System.exit(1); }
+        String session = args[1];
+        Map<String, Object> topo = TrinetraTopologyBuilder.build(TrinetraCommon.sanitizeName(session));
+        Map<String, SecurityBaseline> bases = TrinetraSession.getAllDeviceBaselines(TrinetraCommon.sanitizeName(session));
+        Map<String, Object> blast = new LinkedHashMap<>();
+        Map<String, Object> blastPaths = new LinkedHashMap<>();
+        for (Map.Entry<String, SecurityBaseline> e : bases.entrySet()) {
+            Map<String, Object> per = new LinkedHashMap<>();
+            per.put("V-003", TrinetraTopologyBuilder.exposedInterfaces(e.getValue(), "V-003"));
+            per.put("V-071", TrinetraTopologyBuilder.exposedInterfaces(e.getValue(), "V-071"));
+            blast.put(e.getKey(), per);
+            Map<String, Object> full = new LinkedHashMap<>();
+            for (String vc : new String[]{"V-003", "V-006", "V-013", "V-057", "V-071"}) {
+                full.put(vc, TrinetraTopologyBuilder.blastPaths(e.getValue(), vc));
+            }
+            blastPaths.put(e.getKey(), full);
+        }
+        Map<String, Object> out = new LinkedHashMap<>(topo);
+        out.put("blast_lite", blast);
+        out.put("blast_paths", blastPaths);
+        out.put("session", TrinetraCommon.sanitizeName(session));
         System.out.println(TrinetraJson.prettyJson(out));
     }
 

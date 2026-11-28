@@ -14,6 +14,9 @@ public class SecurityBaseline {
 
     public String vendor;
     public String rawVendor;
+    public String hostname = "";
+    public List<InterfaceInfo> interfaces = new ArrayList<>();
+    public List<RouteInfo> routes = new ArrayList<>();
     public ManagementPlane managementPlane = new ManagementPlane();
     public Authentication authentication = new Authentication();
     public Snmp snmp = new Snmp();
@@ -108,6 +111,11 @@ public class SecurityBaseline {
             public String type; // "standard" | "extended" | "sg" | "nacl" | "sonic_acl"
             public String action; // "permit" | "deny"
             public String evidence;
+            public String src = "";
+            public String dst = "";
+            public String port = "";
+            public String proto = "";
+            public String iface = "";
         }
     }
 
@@ -117,6 +125,21 @@ public class SecurityBaseline {
         /** True when a cloud rule exposes a sensitive management/data port globally. */
         public Boolean publicSensitiveIngress;
         public List<String> evidence = new ArrayList<>();
+    }
+
+    public static class InterfaceInfo {
+        public String name = "";
+        public String ip = "";
+        public String mask = "";
+        public String zone = "";
+        public List<String> allowaccess = new ArrayList<>();
+        public List<String> evidence = new ArrayList<>();
+    }
+
+    public static class RouteInfo {
+        public String dst = "";
+        public String nexthop = "";
+        public String evidence = "";
     }
 
     /**
@@ -198,6 +221,23 @@ public class SecurityBaseline {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("vendor", vendor);
         m.put("raw_vendor", rawVendor);
+        m.put("hostname", hostname != null ? hostname : "");
+        List<Map<String, Object>> ifs = new ArrayList<>();
+        for (InterfaceInfo ii : interfaces) {
+            Map<String, Object> im = new LinkedHashMap<>();
+            im.put("name", ii.name); im.put("ip", ii.ip); im.put("mask", ii.mask);
+            im.put("zone", ii.zone); im.put("allowaccess", new ArrayList<>(ii.allowaccess));
+            im.put("evidence", sanitizeEvidenceList(ii.evidence));
+            ifs.add(im);
+        }
+        m.put("interfaces", ifs);
+        List<Map<String, Object>> rts = new ArrayList<>();
+        for (RouteInfo r : routes) {
+            Map<String, Object> rm = new LinkedHashMap<>();
+            rm.put("dst", r.dst); rm.put("nexthop", r.nexthop); rm.put("evidence", sanitizeEvidence(r.evidence));
+            rts.add(rm);
+        }
+        m.put("routes", rts);
         m.put("parser_version", parserVersion);
         Map<String, Object> mp = new LinkedHashMap<>();
         mp.put("ssh_enabled", managementPlane.sshEnabled);
@@ -273,6 +313,11 @@ public class SecurityBaseline {
             em.put("type", e.type);
             em.put("action", e.action);
             em.put("evidence", sanitizeEvidence(e.evidence));
+            em.put("src", e.src != null ? e.src : "");
+            em.put("dst", e.dst != null ? e.dst : "");
+            em.put("port", e.port != null ? e.port : "");
+            em.put("proto", e.proto != null ? e.proto : "");
+            em.put("iface", e.iface != null ? e.iface : "");
             aclEntries.add(em);
         }
         aclMap.put("entries", aclEntries);
@@ -294,6 +339,32 @@ public class SecurityBaseline {
         if (m == null) return b;
         b.vendor = TrinetraCommon.getString(m, "vendor", "");
         b.rawVendor = TrinetraCommon.getString(m, "raw_vendor", "");
+        b.hostname = TrinetraCommon.getString(m, "hostname", "");
+        Object ifObj = m.get("interfaces");
+        if (ifObj instanceof List) {
+            for (Object o : (List<?>) ifObj) if (o instanceof Map) {
+                Map<String, Object> im = (Map<String, Object>) o;
+                InterfaceInfo ii = new InterfaceInfo();
+                ii.name = TrinetraCommon.getString(im, "name", "");
+                ii.ip = TrinetraCommon.getString(im, "ip", "");
+                ii.mask = TrinetraCommon.getString(im, "mask", "");
+                ii.zone = TrinetraCommon.getString(im, "zone", "");
+                ii.allowaccess = toStringList(im.get("allowaccess"));
+                ii.evidence = toStringList(im.get("evidence"));
+                b.interfaces.add(ii);
+            }
+        }
+        Object rtObj = m.get("routes");
+        if (rtObj instanceof List) {
+            for (Object o : (List<?>) rtObj) if (o instanceof Map) {
+                Map<String, Object> rm = (Map<String, Object>) o;
+                RouteInfo r = new RouteInfo();
+                r.dst = TrinetraCommon.getString(rm, "dst", "");
+                r.nexthop = TrinetraCommon.getString(rm, "nexthop", "");
+                r.evidence = TrinetraCommon.getString(rm, "evidence", "");
+                b.routes.add(r);
+            }
+        }
         b.parserVersion = TrinetraCommon.getString(m, "parser_version", "baseline-v1");
         Object mpObj = m.get("management_plane");
         if (mpObj instanceof Map) {
@@ -387,6 +458,11 @@ public class SecurityBaseline {
                         e.type = TrinetraCommon.getString(em, "type", "");
                         e.action = TrinetraCommon.getString(em, "action", "");
                         e.evidence = TrinetraCommon.getString(em, "evidence", "");
+                        e.src = TrinetraCommon.getString(em, "src", "");
+                        e.dst = TrinetraCommon.getString(em, "dst", "");
+                        e.port = TrinetraCommon.getString(em, "port", "");
+                        e.proto = TrinetraCommon.getString(em, "proto", "");
+                        e.iface = TrinetraCommon.getString(em, "iface", "");
                         b.acl.entries.add(e);
                     }
                 }

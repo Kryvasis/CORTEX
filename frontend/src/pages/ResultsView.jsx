@@ -31,6 +31,16 @@ export default function ResultsView({ api, toast }) {
   const [page, setPage] = useState(0)
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState('')
+  const [fixDevice, setFixDevice] = useState('')
+  const [fixVendor, setFixVendor] = useState('cisco')
+  const [fixConfig, setFixConfig] = useState('')
+  const [fixCodes, setFixCodes] = useState('V-003,V-006,V-013,V-057')
+  const [plans, setPlans] = useState(null)
+  const [preview, setPreview] = useState(null)
+  const [fixBusy, setFixBusy] = useState(false)
+  const [fixError, setFixError] = useState('')
+  const [rowPlans, setRowPlans] = useState({})
+  const [rowBusy, setRowBusy] = useState('')
   const requestRef = useRef(null)
   const exportRef = useRef(null)
   const loadRef = useRef(null)
@@ -135,8 +145,49 @@ export default function ResultsView({ api, toast }) {
         <h2 id="mapped-heading">Mapped-check outcomes</h2><p className="field-help result-scope-help">Each result is classified from its available evidence. Unsupported checks identify the missing evidence type instead of being treated as failures or passes. Vendor adapters have different documented evidence depths; availability is not production validation.</p><div className="framework-tabs" aria-label="Assessment framework">{Object.entries(score.frameworks || {}).map(([name, data]) => <button type="button" key={name} className={`framework-tab ${active === name ? 'active' : ''}`} aria-pressed={active === name} onClick={() => {setActive(name); setPage(0)}}><span>{format(name)}</span><strong>{rate(data)}</strong></button>)}</div>
         {fw && <><div className="assessment-summary framework-summary"><h3>{format(active)}</h3><span>{rate(fw)} mapped-check pass rate</span></div><dl className="outcome-counts"><div><dt>Passed</dt><dd>{fw.tests_passed}</dd></div><div><dt>Failed</dt><dd>{fw.tests_failed}</dd></div><div><dt>Manual review</dt><dd>{fw.tests_manual_review}</dd></div><div><dt>Errors</dt><dd>{fw.tests_errors}</dd></div><div><dt>Not tested</dt><dd>{fw.tests_not_tested}</dd></div></dl>
           {fw.total_tests_mapped === 0 && <p>No recorded checks map to this framework. No pass rate can be established.</p>}
-          {rows.length > 0 && <><div className="table-wrap evidence-table-wrap" tabIndex={0} role="region" aria-label={`${format(active)} evidence findings`}><table className="evidence-table"><caption className="sr-only">Mapped checks and evidence for {format(active)}</caption><thead><tr><th scope="col">Device / check</th><th scope="col">Finding class</th><th scope="col">Evidence / next step</th></tr></thead><tbody>{rows.slice(page * 20, (page + 1) * 20).map((row, index) => <tr key={`${row.device_id}-${row.test_id}-${index}`}><td><strong className="result-device">{row.device_id}</strong><code className="result-check">{row.test_id}</code><small>Raw verdict · {format(row.result)}</small></td><td><span className={`badge badge-${classBadge(findingClass(row))}`}>{findingClass(row)}</span>{(row.evidence_lines || []).length > 0 && <small className="evidence-controls">Source · {(row.evidence_lines || []).slice(0, 3).join(' | ')}</small>}</td><td><p className="result-remediation">{row.remediation}</p><small className="evidence-controls">Mapped controls · {(row.controls || []).length ? row.controls.join(', ') : 'None recorded'}</small></td></tr>)}</tbody></table></div><div className="assessment-pagination" aria-label="Evidence pages"><span role="status">{page * 20 + 1}–{Math.min((page + 1) * 20, rows.length)} of {rows.length}</span><button type="button" className="btn-secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button><button type="button" className="btn-secondary" disabled={(page + 1) * 20 >= rows.length} onClick={() => setPage(page + 1)}>Next</button></div></>}
+          {rows.length > 0 && <><div className="table-wrap evidence-table-wrap" tabIndex={0} role="region" aria-label={`${format(active)} evidence findings`}><table className="evidence-table"><caption className="sr-only">Mapped checks and evidence for {format(active)}</caption><thead><tr><th scope="col">Device / check</th><th scope="col">Finding class</th><th scope="col">Evidence / next step</th></tr></thead><tbody>{rows.slice(page * 20, (page + 1) * 20).map((row, index) => <tr key={`${row.device_id}-${row.test_id}-${index}`}><td><strong className="result-device">{row.device_id}</strong><code className="result-check">{row.test_id}</code><small>Raw verdict · {format(row.result)}</small></td><td><span className={`badge badge-${classBadge(findingClass(row))}`}>{findingClass(row)}</span>{(row.evidence_lines || []).length > 0 && <small className="evidence-controls">Source · {(row.evidence_lines || []).slice(0, 3).join(' | ')}</small>}</td><td><p className="result-remediation">{row.remediation}</p><small className="evidence-controls">Mapped controls · {(row.controls || []).length ? row.controls.join(', ') : 'None recorded'}</small>{(row.exposed_paths || []).length > 0 && <details className="evidence-disclosure"><summary>Blast path ({row.exposed_paths.length})</summary>{row.exposed_paths.slice(0,4).map((pp, pi) => <p key={pi}><code>{pp.interface || pp.acl || '?'}</code> · {pp.via} · {pp.effect}{pp.rule ? ` · ${pp.rule}` : ''}</p>)}</details>}{row.result === 'fail' && <div><button type="button" className="btn-secondary" disabled={rowBusy === `${row.device_id}-${row.test_id}`} onClick={async () => { const k = `${row.device_id}-${row.test_id}`; setRowBusy(k); try { const r = await fetch(`${api}/session/${encodeURIComponent(loadedRef.current)}/devices/${encodeURIComponent(row.device_id)}/remediation-plan`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({vcodes:[row.test_id]})}); const d = await r.json(); if (!r.ok) throw new Error(d.error || `Plan failed (${r.status})`); setRowPlans(prev => ({...prev, [k]: d.plans?.[0] || null})); toast('Patch ready', 'success') } catch(e){ toast(e.message, 'error') } finally { setRowBusy('') } }}>{rowBusy === `${row.device_id}-${row.test_id}` ? 'Planning…' : 'View diff'}</button>{rowPlans[`${row.device_id}-${row.test_id}`]?.patch_unified_diff && <pre style={{whiteSpace:'pre-wrap'}}>{rowPlans[`${row.device_id}-${row.test_id}`].patch_unified_diff.slice(0,2000)}</pre>}</div>}</td></tr>)}</tbody></table></div><div className="assessment-pagination" aria-label="Evidence pages"><span role="status">{page * 20 + 1}–{Math.min((page + 1) * 20, rows.length)} of {rows.length}</span><button type="button" className="btn-secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button><button type="button" className="btn-secondary" disabled={(page + 1) * 20 >= rows.length} onClick={() => setPage(page + 1)}>Next</button></div></>}
         </>}
+      </section>
+      <section className="card" aria-labelledby="remediation-heading">
+        <h2 id="remediation-heading">Remediation plan &amp; predicted score</h2>
+        <p className="field-help">Generates a file-relative unified diff for V-003, V-006, V-013, V-057 only. Prediction is config-syntax only, not recorded. Re-upload the corrected file to record a new assessment, then use Compare. No auto-apply.</p>
+        <div className="assessment-toolbar">
+          <label>Device<input value={fixDevice} maxLength={128} onChange={e => setFixDevice(e.target.value)} placeholder={rows[0]?.device_id || 'device-01'} /></label>
+          <label>Vendor<input value={fixVendor} maxLength={32} onChange={e => setFixVendor(e.target.value)} placeholder="cisco" /></label>
+          <label>V-codes<input value={fixCodes} maxLength={64} onChange={e => setFixCodes(e.target.value)} placeholder="V-003,V-006" /></label>
+        </div>
+        <label htmlFor="fix-config">Current device config (request-scoped, never stored)</label>
+        <textarea id="fix-config" rows={6} value={fixConfig} onChange={e => setFixConfig(e.target.value)} placeholder="paste device.conf here" style={{width:'100%'}} />
+        <div className="assessment-toolbar">
+          <button type="button" className="btn-secondary" disabled={fixBusy || !loadedRef.current || !fixConfig.trim()} onClick={async () => {
+            setFixBusy(true); setFixError(''); setPreview(null)
+            try {
+              const dev = fixDevice.trim() || rows[0]?.device_id || 'device-01'
+              const vcodes = fixCodes.split(',').map(s => s.trim().toUpperCase()).filter(s => /^V-\d+$/.test(s))
+              const r = await fetch(`${api}/session/${encodeURIComponent(loadedRef.current)}/devices/${encodeURIComponent(dev)}/remediation-plan`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({config_content: fixConfig, vendor: fixVendor, vcodes})})
+              const d = await r.json()
+              if (!r.ok) throw new Error(d.error || `Plan failed (${r.status})`)
+              setPlans(d.plans || [])
+              toast('Remediation plan ready', 'success')
+            } catch (e) { setFixError(e.message) } finally { setFixBusy(false) }
+          }}>{fixBusy ? 'Working…' : 'View diff'}</button>
+          <button type="button" className="btn-secondary" disabled={fixBusy || !plans?.length} onClick={async () => {
+            setFixBusy(true); setFixError('')
+            try {
+              const dev = fixDevice.trim() || rows[0]?.device_id || 'device-01'
+              const vcodes = plans.map(p => p.vcode)
+              // solid: server builds patched from planner (no naive client apply)
+              const r = await fetch(`${api}/session/${encodeURIComponent(loadedRef.current)}/devices/${encodeURIComponent(dev)}/remediation-preview`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({config_content: fixConfig, vendor: fixVendor, vcodes})})
+              const d = await r.json()
+              if (!r.ok) throw new Error(d.error || `Preview failed (${r.status})`)
+              setPreview(d)
+            } catch (e) { setFixError(e.message) } finally { setFixBusy(false) }
+          }}>Preview score</button>
+          {plans?.length > 0 && <button type="button" className="btn-secondary" onClick={() => { navigator.clipboard?.writeText(plans.map(p => p.patch_unified_diff || '').join('\n')); toast('Patch copied', 'success') }}>Copy patch</button>}
+        </div>
+        {fixError && <p role="alert">{fixError}</p>}
+        {plans && plans.map((p, i) => <details key={i} className="evidence-disclosure"><summary>{p.vcode} — {p.skipped_idempotent ? 'already hardened' : (p.patch_unified_diff ? 'diff ready' : 'no patch')}</summary><p>{p.rationale} {p.guidance}</p>{p.patch_unified_diff && <pre style={{whiteSpace:'pre-wrap'}}>{p.patch_unified_diff.slice(0, 4000)}</pre>}</details>)}
+        {preview && <><p className="field-help">Basis: {preview.preview?.basis}</p><pre style={{whiteSpace:'pre-wrap'}}>{JSON.stringify({validations: preview.validations, preview: preview.preview}, null, 2).slice(0, 4000)}</pre></>}
       </section>
       <section className="report-actions"><h2>Export assessment</h2><p>Generates a fresh report for the displayed frameworks. Existing AI integration may be used if configured. Avoid changing session evidence during export.</p><button className="btn-primary" onClick={download} disabled={exporting || loading}>{exporting ? <><Spinner size={14} /> Generating PDF…</> : 'Download PDF report'}</button>{exportError && <p role="alert">{exportError}</p>}</section>
     </>}

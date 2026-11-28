@@ -23,6 +23,29 @@ public class AwsBaselineAdapter {
     }
 
     private static SecurityBaseline parseJson(String json, SecurityBaseline b) {
+        // ENI/subnet mapping (solid topology): NetworkInterfaces / Instances / SubnetId+VpcId+PrivateIp
+        try {
+            java.util.regex.Matcher mEni = java.util.regex.Pattern.compile("\"(PrivateIpAddress|PrivateIp)\"\\s*:\\s*\"(\\d+\\.\\d+\\.\\d+\\.\\d+)\"").matcher(json);
+            java.util.regex.Matcher mSub = java.util.regex.Pattern.compile("\"(SubnetId|Subnet)\"\\s*:\\s*\"([^\"]+)\"").matcher(json);
+            java.util.regex.Matcher mVpc = java.util.regex.Pattern.compile("\"(VpcId|Vpc)\"\\s*:\\s*\"([^\"]+)\"").matcher(json);
+            String sub = mSub.find() ? mSub.group(2) : "";
+            String vpc = mVpc.find() ? mVpc.group(2) : "";
+            java.util.Set<String> seenIp = new java.util.LinkedHashSet<>();
+            mEni.reset();
+            while (mEni.find()) {
+                String ip = mEni.group(2);
+                if (!seenIp.add(ip)) continue;
+                SecurityBaseline.InterfaceInfo ii = new SecurityBaseline.InterfaceInfo();
+                ii.name = sub.isEmpty() ? ("eni-" + ip.replace(".", "-")) : sub;
+                ii.ip = ip; ii.zone = vpc;
+                ii.evidence.add("JSON: ENI " + ip + (sub.isEmpty() ? "" : " subnet " + sub));
+                b.interfaces.add(ii);
+            }
+            // GroupId as ACL-bound interface context
+            java.util.regex.Matcher mSg = java.util.regex.Pattern.compile("\"GroupId\"\\s*:\\s*\"([^\"]+)\"").matcher(json);
+            if (mSg.find() && b.hostname.isEmpty()) b.hostname = mSg.group(1);
+        } catch (Exception ignored) {}
+
         String ll = json.toLowerCase(Locale.ROOT);
         // Check for 0.0.0.0/0 open to Telnet (23) or HTTP (80)
         if (ll.contains("0.0.0.0/0") || ll.contains("\"cidrip\": \"0.0.0.0/0\"")) {

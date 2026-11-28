@@ -1795,6 +1795,105 @@ def nlp_suggest():
     except Exception as e:
         return jsonify({"line": line.strip(), "nlp": None, "error": str(e)[:200]}), 200
 
+# ── Closed-loop remediation (cmdc-04+23+25): request-scoped, no persistence ──
+@app.route("/api/session/<name>/devices/<device_id>/remediation-plan", methods=["POST"])
+def remediation_plan(name, device_id):
+    if not validate_session(name):
+        return error_response(f"invalid session name: {name!r}", 400)
+    if not validate_device(device_id):
+        return error_response(f"invalid device_id: {device_id!r}", 400)
+    data = request.get_json(silent=True) or {}
+    config_content = data.get("config_content") or data.get("config") or ""
+    vendor = data.get("vendor") or data.get("vendor_hint") or "auto"
+    vcodes = data.get("vcodes") or data.get("failing") or []
+    use_stored = not isinstance(config_content, str) or not config_content.strip()
+    if not use_stored and len(config_content.encode("utf-8")) > 1024 * 1024:
+        return error_response("config too large (max 1MB)", 413)
+    if not isinstance(vcodes, list) or not vcodes:
+        return error_response("vcodes[] required", 400)
+    vcodes = [str(v).upper() for v in vcodes[:8] if isinstance(v, str) and re.match(r"(?i)^V-\d+$", str(v).strip())]
+    if not vcodes:
+        return error_response("no valid vcodes", 400)
+    if vendor and not validate_vendor(vendor):
+        return error_response(f"invalid vendor: {vendor!r}", 400)
+    import tempfile
+    tmp = None
+    try:
+        if use_stored:
+            rc, out, err = run_java_helper("TrinetraBridgeHelper", ["remediation-plan-stored", name, device_id, ",".join(vcodes), vendor or "auto"], timeout=60)
+        else:
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False, encoding="utf-8") as tf:
+                tf.write(config_content); tmp = tf.name
+            rc, out, err = run_java_helper("TrinetraBridgeHelper", ["remediation-plan", vendor, tmp, ",".join(vcodes)], timeout=60)
+        j_start, j_end = out.find("{"), out.rfind("}")
+        if rc != 0 or j_start < 0:
+            return error_response((err.strip() or out.strip() or "plan failed")[:500], 422)
+        return jsonify(json.loads(out[j_start:j_end+1])), 200
+    finally:
+        try:
+            if tmp: Path(tmp).unlink(missing_ok=True)
+        except: pass
+
+@app.route("/api/session/<name>/devices/<device_id>/remediation-preview", methods=["POST"])
+def remediation_preview(name, device_id):
+    if not validate_session(name):
+        return error_response(f"invalid session name: {name!r}", 400)
+    if not validate_device(device_id):
+        return error_response(f"invalid device_id: {device_id!r}", 400)
+    data = request.get_json(silent=True) or {}
+    orig = data.get("config_content") or data.get("original") or ""
+    patched = data.get("patched_config") or data.get("patched") or ""
+    vendor = data.get("vendor") or "cisco"
+    vcodes = data.get("vcodes") or []
+    if not isinstance(orig, str) or not orig.strip():
+        return error_response("config_content required", 400)
+    if len(orig.encode()) > 1024*1024 or len(patched.encode()) > 1024*1024:
+        return error_response("config too large (max 1MB)", 413)
+    if not isinstance(vcodes, list) or not vcodes:
+        return error_response("vcodes[] required", 400)
+    vcodes = [str(v).upper() for v in vcodes[:8] if isinstance(v, str) and re.match(r"(?i)^V-\d+$", str(v).strip())]
+    import tempfile
+    # solid: server-built patched when client omits it (no naive client apply)
+    if not isinstance(patched, str) or not patched.strip():
+        tmp0 = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False, encoding="utf-8") as tf: tf.write(orig); tmp0 = tf.name
+            rc0, out0, err0 = run_java_helper("TrinetraBridgeHelper", ["remediation-apply", vendor, tmp0, ",".join(vcodes)], timeout=60)
+            js, je = out0.find("{"), out0.rfind("}")
+            if rc0 != 0 or js < 0:
+                return error_response((err0.strip() or out0.strip() or "apply failed")[:500], 422)
+            patched = json.loads(out0[js:je+1]).get("patched_config", "")
+            if not patched.strip():
+                return error_response("planner produced no patch (already hardened or manual_review)", 422)
+        finally:
+            try:
+                if tmp0: Path(tmp0).unlink(missing_ok=True)
+            except: pass
+    t1 = t2 = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False, encoding="utf-8") as tf: tf.write(orig); t1 = tf.name
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False, encoding="utf-8") as tf: tf.write(patched); t2 = tf.name
+        rc, out, err = run_java_helper("TrinetraBridgeHelper", ["remediation-preview", vendor, t1, t2, ",".join(vcodes)], timeout=60)
+        j_start, j_end = out.find("{"), out.rfind("}")
+        if rc != 0 or j_start < 0:
+            return error_response((err.strip() or out.strip() or "preview failed")[:500], 422)
+        return jsonify(json.loads(out[j_start:j_end+1])), 200
+    finally:
+        for pp in (t1, t2):
+            try:
+                if pp: Path(pp).unlink(missing_ok=True)
+            except: pass
+
+@app.route("/api/session/<name>/topology", methods=["GET"])
+def session_topology(name):
+    if not validate_session(name):
+        return error_response(f"invalid session name: {name!r}", 400)
+    rc, out, err = run_java_helper("TrinetraBridgeHelper", ["topology", name], timeout=60)
+    j_start, j_end = out.find("{"), out.rfind("}")
+    if rc != 0 or j_start < 0:
+        return error_response((err.strip() or out.strip() or "topology failed")[:500], 500)
+    return jsonify(json.loads(out[j_start:j_end+1])), 200
+
 # ── Vendor Auto-Discovery (Iskabon + Trinetra) — zero-code new vendor learning ──
 @app.route("/api/vendor/discovery", methods=["GET"])
 def vendor_discovery():

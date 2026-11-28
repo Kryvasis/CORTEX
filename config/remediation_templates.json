@@ -1,0 +1,373 @@
+{
+  "_comment": "Closed-loop remediation templates solid v2. vendor required; Generic => text-only.",
+  "templates": [
+    {
+      "vcode": "V-003",
+      "vendor": "cisco",
+      "fix_lines": [
+        "no ip http server",
+        "line vty 0 4",
+        "transport input ssh",
+        "no transport input telnet"
+      ],
+      "removes": [
+        "^\\s*ip\\s+http\\s+server\\s*$"
+      ],
+      "placement": {
+        "anchor_regex": "(?i)^\\s*line\\s+vty",
+        "position": "before"
+      },
+      "requires_context": {
+        "baseline_fact": "management_plane.http_enabled==true OR management_plane.telnet_enabled==true"
+      },
+      "guidance_text": "Disable unused HTTP/telnet, restrict VTY to SSH. Confirm model/release, backup, verify with show running-config | include transport|http."
+    },
+    {
+      "vcode": "V-006",
+      "vendor": "cisco",
+      "fix_lines": [
+        "ip ssh version 2"
+      ],
+      "removes": [
+        "(?i)^\\s*ip\\s+ssh\\s+version\\s+1\\b.*"
+      ],
+      "placement": {
+        "anchor_regex": "(?i)^\\s*ip\\s+ssh\\s+version",
+        "position": "replace"
+      },
+      "requires_context": {
+        "baseline_fact": "management_plane.ssh_version==1"
+      },
+      "guidance_text": "Enforce SSHv2. Verify with show ip ssh."
+    },
+    {
+      "vcode": "V-013",
+      "vendor": "cisco",
+      "fix_lines": [
+        "enable secret <strong-password>",
+        "service password-encryption"
+      ],
+      "removes": [
+        "(?i)^\\s*enable\\s+password\\b.*"
+      ],
+      "placement": {
+        "anchor_regex": "(?i)^\\s*enable\\s+(secret|password)\\b",
+        "position": "replace"
+      },
+      "requires_context": {
+        "baseline_fact": "authentication.has_enable_password==true"
+      },
+      "guidance_text": "Replace enable password with enable secret + service password-encryption."
+    },
+    {
+      "vcode": "V-057",
+      "vendor": "cisco",
+      "fix_lines": [
+        "no snmp-server community public",
+        "no snmp-server community private"
+      ],
+      "removes": [
+        "(?i)^\\s*snmp-server\\s+community\\s+(public|private)\\b.*"
+      ],
+      "placement": {
+        "anchor_regex": "(?i)^\\s*snmp-server\\s+community",
+        "position": "replace"
+      },
+      "requires_context": {
+        "baseline_fact": "snmp.communities contains default-public|default-private"
+      },
+      "guidance_text": "Remove default SNMP communities, migrate to SNMPv3 priv."
+    },
+    {
+      "vcode": "V-003",
+      "vendor": "juniper",
+      "fix_lines": [
+        "delete system services telnet",
+        "delete system services web-management http"
+      ],
+      "removes": [
+        "(?i)^set\\s+system\\s+services\\s+telnet.*",
+        "(?i)^set\\s+system\\s+services\\s+web-management\\s+http.*"
+      ],
+      "placement": {
+        "anchor_regex": "(?i)^set\\s+system\\s+services",
+        "position": "before"
+      },
+      "requires_context": {
+        "baseline_fact": "management_plane.telnet_enabled==true OR management_plane.http_enabled==true"
+      },
+      "guidance_text": "JUNOS: delete telnet/web-management http, keep ssh. Verify with show configuration system services."
+    },
+    {
+      "vcode": "V-006",
+      "vendor": "juniper",
+      "fix_lines": [
+        "set system services ssh protocol-version v2"
+      ],
+      "removes": [
+        "(?i)^set\\s+system\\s+services\\s+ssh\\s+protocol-version\\s+v1.*"
+      ],
+      "placement": {
+        "anchor_regex": "(?i)^set\\s+system\\s+services\\s+ssh",
+        "position": "replace"
+      },
+      "requires_context": {
+        "baseline_fact": "management_plane.ssh_version==1"
+      },
+      "guidance_text": "JUNOS: enforce SSH protocol-version v2."
+    },
+    {
+      "vcode": "V-057",
+      "vendor": "juniper",
+      "fix_lines": [
+        "delete snmp community public",
+        "delete snmp community private"
+      ],
+      "removes": [
+        "(?i)^set\\s+snmp\\s+community\\s+(public|private)\\b.*"
+      ],
+      "placement": {
+        "anchor_regex": "(?i)^set\\s+snmp\\s+community",
+        "position": "replace"
+      },
+      "requires_context": {
+        "baseline_fact": "snmp.communities contains default-public|default-private"
+      },
+      "guidance_text": "JUNOS: delete default SNMP communities, use SNMPv3."
+    },
+    {
+      "vcode": "V-003",
+      "vendor": "fortios",
+      "fix_lines": [
+        "config system interface",
+        "edit port1",
+        "set allowaccess ping https ssh",
+        "next",
+        "end"
+      ],
+      "removes": [],
+      "placement": {
+        "anchor_regex": "(?i)^config\\s+system\\s+interface",
+        "position": "replace"
+      },
+      "requires_context": {
+        "baseline_fact": "management_plane.telnet_enabled==true OR management_plane.http_enabled==true"
+      },
+      "guidance_text": "FortiOS: restrict allowaccess to ping/https/ssh (remove telnet/http). Verify with show system interface."
+    },
+    {
+      "vcode": "V-057",
+      "vendor": "fortios",
+      "fix_lines": [
+        "config system snmp community",
+        "delete 1",
+        "end"
+      ],
+      "removes": [],
+      "placement": {
+        "anchor_regex": "(?i)^config\\s+system\\s+snmp",
+        "position": "before"
+      },
+      "requires_context": {
+        "baseline_fact": "snmp.communities contains default-public|default-private"
+      },
+      "guidance_text": "FortiOS: delete default SNMP community, use snmp user auth-priv."
+    },
+    {
+      "vcode": "V-013",
+      "vendor": "juniper",
+      "fix_lines": [
+        "set system login user admin authentication encrypted-password <hash>"
+      ],
+      "removes": [
+        "(?i)^set\\s+system\\s+login\\s+user\\s+\\S+.*plain-text-password.*"
+      ],
+      "placement": {
+        "anchor_regex": "(?i)^set\\s+system\\s+login\\s+user",
+        "position": "replace"
+      },
+      "requires_context": {
+        "baseline_fact": "users contain plain-text-password"
+      },
+      "guidance_text": "JUNOS: replace plain-text-password with encrypted-password hash. Verify with show configuration system login."
+    },
+    {
+      "vcode": "V-006",
+      "vendor": "fortios",
+      "fix_lines": [
+        "config system global",
+        "set admin-https-ssl-versions tlsv1-2 tlsv1-3",
+        "end"
+      ],
+      "removes": [],
+      "placement": {
+        "anchor_regex": "(?i)^config\\s+system\\s+global",
+        "position": "before"
+      },
+      "requires_context": {
+        "baseline_fact": "management_plane.ssh_version==1"
+      },
+      "guidance_text": "FortiOS: enforce TLS1.2+ for admin HTTPS. Verify with show system global."
+    },
+    {
+      "vcode": "V-013",
+      "vendor": "fortios",
+      "fix_lines": [
+        "config system admin",
+        "edit admin",
+        "set password ENC <hash>",
+        "next",
+        "end"
+      ],
+      "removes": [],
+      "placement": {
+        "anchor_regex": "(?i)^config\\s+system\\s+admin",
+        "position": "before"
+      },
+      "requires_context": {
+        "baseline_fact": "authentication.users contain password"
+      },
+      "guidance_text": "FortiOS: set admin password ENC hash (never plaintext). Verify with show system admin."
+    },
+    {
+      "vcode": "V-003",
+      "vendor": "panos",
+      "fix_lines": [
+        "set deviceconfig system service disable-telnet yes",
+        "set deviceconfig system service disable-http yes"
+      ],
+      "removes": [],
+      "placement": {
+        "anchor_regex": "(?i)^set\\s+deviceconfig\\s+system\\s+service",
+        "position": "before"
+      },
+      "requires_context": {
+        "baseline_fact": "management_plane.telnet_enabled==true OR management_plane.http_enabled==true"
+      },
+      "guidance_text": "PAN-OS: disable telnet/http management services. Verify with show system info."
+    },
+    {
+      "vcode": "V-013",
+      "vendor": "panos",
+      "fix_lines": [
+        "set mgt-config users admin phash <hash>"
+      ],
+      "removes": [],
+      "placement": {
+        "anchor_regex": "(?i)^set\\s+mgt-config\\s+users",
+        "position": "before"
+      },
+      "requires_context": {
+        "baseline_fact": "authentication.users contain password"
+      },
+      "guidance_text": "PAN-OS: replace password with phash. Verify with show mgt-config users."
+    },
+    {
+      "vcode": "V-057",
+      "vendor": "panos",
+      "fix_lines": [
+        "delete deviceconfig system snmp-setting access-setting community public"
+      ],
+      "removes": [
+        "(?i)community\\s+public"
+      ],
+      "placement": {
+        "anchor_regex": "(?i)snmp",
+        "position": "before"
+      },
+      "requires_context": {
+        "baseline_fact": "snmp.communities contains default-public|default-private"
+      },
+      "guidance_text": "PAN-OS: delete default SNMP community, use SNMPv3."
+    },
+    {
+      "vcode": "V-003",
+      "vendor": "sonic",
+      "fix_lines": [
+        "no telnet",
+        "sudo systemctl disable telnet"
+      ],
+      "removes": [],
+      "placement": {
+        "anchor_regex": "(?i)telnet",
+        "position": "before"
+      },
+      "requires_context": {
+        "baseline_fact": "management_plane.telnet_enabled==true"
+      },
+      "guidance_text": "SONiC: disable telnet, restrict to SSH. Verify with show version | show ip interfaces."
+    },
+    {
+      "vcode": "V-006",
+      "vendor": "sonic",
+      "fix_lines": [
+        "ip ssh version 2"
+      ],
+      "removes": [
+        "(?i)^\\s*ip\\s+ssh\\s+version\\s+1.*"
+      ],
+      "placement": {
+        "anchor_regex": "(?i)ip\\s+ssh\\s+version",
+        "position": "replace"
+      },
+      "requires_context": {
+        "baseline_fact": "management_plane.ssh_version==1"
+      },
+      "guidance_text": "SONiC/FRR: enforce SSHv2."
+    },
+    {
+      "vcode": "V-057",
+      "vendor": "sonic",
+      "fix_lines": [
+        "no snmp-server community public"
+      ],
+      "removes": [
+        "(?i)snmp.*community.*public"
+      ],
+      "placement": {
+        "anchor_regex": "(?i)snmp.*community",
+        "position": "replace"
+      },
+      "requires_context": {
+        "baseline_fact": "snmp.communities contains default-public"
+      },
+      "guidance_text": "SONiC: remove default SNMP community."
+    },
+    {
+      "vcode": "V-003",
+      "vendor": "aws",
+      "fix_lines": [
+        "\"CidrIp\": \"10.0.0.0/16\""
+      ],
+      "removes": [
+        "0\\.0\\.0\\.0/0"
+      ],
+      "placement": {
+        "anchor_regex": "\"CidrIp\"",
+        "position": "replace"
+      },
+      "requires_context": {
+        "baseline_fact": "network_segmentation.publicSensitiveIngress==true"
+      },
+      "guidance_text": "AWS: replace 0.0.0.0/0 with least-privilege CIDR on SG (port 23/80). Verify with describe-security-groups. Replace sg-xxxx/ports to match."
+    },
+    {
+      "vcode": "V-013",
+      "vendor": "aws",
+      "fix_lines": [
+        "\"NoEcho\": \"rotated-via-secrets-manager\""
+      ],
+      "removes": [
+        "(?i)password"
+      ],
+      "placement": {
+        "anchor_regex": "(?i)password",
+        "position": "before"
+      },
+      "requires_context": {
+        "baseline_fact": "authentication.users contain password"
+      },
+      "guidance_text": "AWS: rotate hardcoded secret via Secrets Manager; never embed passwords in userData. Verify with secrets scan."
+    }
+  ]
+}

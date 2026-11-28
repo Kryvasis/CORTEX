@@ -25,6 +25,15 @@ public class SonicBaselineAdapter {
 
     private static SecurityBaseline parseJson(String json, SecurityBaseline b) {
         String ll = json.toLowerCase(Locale.ROOT);
+        // hostname + interfaces from DEVICE_METADATA / INTERFACE tables
+        java.util.regex.Matcher mHost = java.util.regex.Pattern.compile("\"hostname\"\\s*:\\s*\"([^\"]+)\"").matcher(json);
+        if (mHost.find() && b.hostname.isEmpty()) b.hostname = mHost.group(1);
+        java.util.regex.Matcher mIf = java.util.regex.Pattern.compile("\"(Ethernet\\d+|eth\\d+|Vlan\\d+)\"[^}]*?\"ip\"\\s*:\\s*\"(\\d+\\.\\d+\\.\\d+\\.\\d+)").matcher(json);
+        while (mIf.find()) {
+            SecurityBaseline.InterfaceInfo ii = new SecurityBaseline.InterfaceInfo();
+            ii.name = mIf.group(1); ii.ip = mIf.group(2); ii.evidence.add("JSON: interface " + ii.name);
+            b.interfaces.add(ii);
+        }
         // SSH
         if (ll.contains("\"ssh\"") || ll.contains("sshd")) {
             b.managementPlane.sshEnabled = true;
@@ -93,6 +102,7 @@ public class SonicBaselineAdapter {
                 b.managementPlane.sshVersion = "2"; b.managementPlane.sshEnabled = true; b.managementPlane.sshEvidence.add(evidence);
             }
             if (ll.contains("telnet") && !isNo) { b.managementPlane.telnetEnabled = true; b.managementPlane.telnetEvidence.add(evidence); }
+            else if ((ll.contains("no telnet") || ll.contains("disable telnet") || ll.contains("telnet disable"))) { b.managementPlane.telnetEnabled = false; b.managementPlane.telnetEvidence.add(evidence); }
             if (ll.contains("username") && ll.contains("password") && !isNo) {
                 SecurityBaseline.Authentication.User u = new SecurityBaseline.Authentication.User();
                 u.name = "admin"; u.authType = "password"; u.evidence.add(evidence); b.authentication.users.add(u);
@@ -106,8 +116,8 @@ public class SonicBaselineAdapter {
                 e.name = "sonic_acl"; e.type = "sonic_acl"; e.action = ll.contains("deny") ? "deny" : "permit"; e.evidence = evidence;
                 b.acl.entries.add(e); b.acl.hasGranularAcls = true; b.acl.evidence.add(evidence);
             }
-            // SNMP
-            if (ll.contains("snmp") && ll.contains("community") && ll.contains("public")) {
+            // SNMP (no/delete lines are remediation, never violations)
+            if (ll.contains("snmp") && ll.contains("community") && ll.contains("public") && !isNo && !ll.contains("delete")) {
                 SecurityBaseline.Snmp.Community c = new SecurityBaseline.Snmp.Community();
                 c.name = "public"; c.classification = "default-public"; c.evidence.add(evidence); b.snmp.communities.add(c);
             }

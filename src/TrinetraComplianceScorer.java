@@ -44,6 +44,7 @@ public class TrinetraComplianceScorer {
 
         List<Map<String, Object>> results =
             TrinetraSession.getActiveNormalizedResults(sanitized);
+        Map<String, SecurityBaseline> _bases = TrinetraSession.getAllDeviceBaselines(sanitized);
 
         Set<String> allManifestIds = TrinetraCompliance.getMappedTestIds();
 
@@ -100,6 +101,11 @@ public class TrinetraComplianceScorer {
                 detail.put("controls", controlIds);
                 Object evLines = entry.get("evidence_lines");
                 detail.put("evidence_lines", evLines instanceof List ? new ArrayList<>((List<?>) evLines) : new ArrayList<>());
+                try {
+                    SecurityBaseline _b = _bases.get(device);
+                    if (_b != null) detail.put("exposed_paths", TrinetraTopologyBuilder.blastPaths(_b, testId, _bases));
+                    else detail.put("exposed_paths", new ArrayList<>());
+                } catch (Exception ignored) { detail.put("exposed_paths", new ArrayList<>()); }
                 detail.put("remediation", TrinetraCommon.getString(entry, "verdict_detail", "Review source evidence, applicability and vendor guidance before any change."));
                 acc.details.add(detail);
                 if (isPassed) {
