@@ -16,8 +16,8 @@ Today an operator selects files by hand in `frontend/src/pages/UploadView.jsx`; 
 | Permission | Implicit in the user choosing a file | Explicit, expiring, signed consent token from the SBC |
 | Discovery | Human picks files | SBC walks one authorized local root or one commit-pinned GitHub repository subdirectory |
 | First check | None | SBC runs deterministic `PF-*` heuristics; no verdicts, no scores |
-| Selection | Human picks files in the browser | Human sees the SBC's ranked candidate list and confirms which files to send |
-| Transfer | Browser multipart upload | SBC → host `sbc-relay` (mTLS) → loopback-only Flask `/api/sbc/*` |
+| Selection | Human picks files in the browser | Human clicks **Fetch & scan** in Upload & collect; the SDK sends non-blocked candidates only |
+| Transfer | Browser multipart upload | Debian SDK → host `sbc-relay` (mTLS) → loopback-only Flask `/api/sbc/*`; the browser sends no configuration bytes |
 | Deep scan | `TrinetraBridgeHelper ingest-config` | **Unchanged** helper and Java checks; new provenance tag `sbc_device` |
 | Results | Findings, score, PDFs, receipt | Unchanged, plus derived evidence graph and chat |
 | Assistant | Optional Gemini narrative (advisory) | Named OpenCode agent `cortex-guide` (advisory only) |
@@ -36,7 +36,7 @@ Today an operator selects files by hand in `frontend/src/pages/UploadView.jsx`; 
 | Graph builder | new `bridge/evidence_graph.py` | builds `cortex.evidence-graph.v1` from recorded session artifacts and check catalogs; exports JSON/Mermaid/DOT |
 | Named agent | new `.opencode/agents/cortex-guide.md` | read-only, evidence-grounded chat assistant; usable as primary chat session and as a named subagent |
 | Chat proxy | new `bridge/assistant_api.py` | creates/continues an OpenCode session and serves sanitized text to React |
-| Workspace routes | `frontend/src/pages/SbcDeviceView.jsx`, `frontend/src/components/GuideChat.jsx`, `frontend/src/App.jsx` | new `/sbc-device` page and a non-modal chat drawer; must keep the 74px sticky nav with amber underline, `.workspace-shell`-scoped ink/amber tokens, 11px minimum metadata, reduced-motion support and no invented telemetry |
+| Workspace source | `frontend/src/pages/UploadView.jsx`, `frontend/src/components/GuideChat.jsx` | **Debian SDK** input method inside Upload & collect (no separate SBC page) and a non-modal chat drawer; must keep the 74px sticky nav with amber underline, `.workspace-shell`-scoped ink/amber tokens, 11px minimum metadata, reduced-motion support and no invented telemetry |
 | Java provenance tweak | `src/TrinetraConfigIngestor.java:254` | add `sbc_device` to the allowed method tags (see §9) |
 
 The SBC agent is optional. `make start` must behave exactly as today when `TRINETRA_SBC_ENABLED` is unset or `false`.
@@ -56,7 +56,7 @@ SBC (LAN address)  --mTLS, pinned certs-->  sbc-relay (process on Cortex host)
 ```
 
 * `sbc-relay` binds no public listener. It dials the SBC at `SBC_DEVICE_HOST:SBC_DEVICE_PORT` (default `8788/tcp`), verifies the SBC server certificate against a pinned fingerprint and presents its own client certificate. Firewall the SBC port to the relay host only.
-* Pairing is one-time. The UI shows a six-digit code generated on the SBC; `POST /api/sbc/pair` exchanges it for a random 32-byte token. Flask stores only SHA-256 of that token in `.cortex/sbc-devices.json` (0600, atomic); the SBC stores the raw token in `/etc/cortex-sbc/token` (0600). Compare with `hmac.compare_digest`.
+* Pairing is initiated by the host relay when a fetch starts. The SDK shows a six-digit code; `POST /api/sbc/pair` exchanges it for a random 32-byte token. Flask stores only SHA-256 of that token in `.cortex/sbc-devices.json` (0600, atomic); the SBC stores the raw token in `/etc/cortex-sbc/token` (0600). Compare with `hmac.compare_digest`.
 * Device keys are Ed25519. A bundle signature covers the canonical manifest only; file integrity is covered by per-file SHA-256 listed in that manifest.
 * Revoke is immediate: delete the device record; the relay drops the connection and the next ingest returns `403`.
 
@@ -75,14 +75,15 @@ sequenceDiagram
     participant G as Graph builder
     participant OC as OpenCode service
 
-    O->>P: display pairing code / press consent button
+    O->>F: POST /api/sbc/fetch (session + source coordinates, no config bytes)
+    F->>R: start SDK collection
+    R->>P: pair if needed + request one expiring consent
     P->>P: sign consent(scope, expiry, device key)
-    O->>P: choose local root or authorize GitHub repo
     P->>P: resolve commit and canonical source root, bounded walk, PF-* triage
     P->>R: candidates (manifest + redacted reasons)
     R->>F: publish candidates on loopback
-    F-->>O: SBC console shows flagged / review / clean / blocked
-    O->>P: confirm selected file IDs
+    F-->>O: Upload & collect shows per-file ingest results
+    R->>P: confirm non-blocked file IDs
     P->>P: build + sign bundle (selected bytes only)
     P->>R: mTLS transfer
     R->>R: verify device signature, per-file SHA-256, size caps
@@ -387,6 +388,7 @@ All paths live under the existing `/api/*` boundary and reuse `error_response`, 
 
 | Method | Path | Request | Response |
 | --- | --- | --- | --- |
+| POST | `/api/sbc/fetch` | `{"session":"<name>","source_type":"local\|github","target":"<allowlisted path or repo URL>","repo_subdir":"<optional>","vendor":"auto"}`; no configuration bytes in the request | `200 {"bundle_id","session","terminal_state","results":[...]}`; `400` bad input, `404` missing session or disabled feature, `502/503` SDK/relay failure |
 | POST | `/api/sbc/pair` | `{"device_id":"sbc-edge-01","code":"123456","public_key":"<base64 Ed25519>"}`; relay verifies the code with the SBC over mTLS and delivers the token only to the SBC | `201 {"device_id","paired_at","status":"paired"}` (no token in the browser response); `400/409` on bad/used code |
 | GET | `/api/sbc/devices` | — | `200 {"devices":[{device_id,paired_at,last_seen,status}]}` |
 | DELETE | `/api/sbc/devices/<device_id>` | — | `200 {"revoked":true}` |
@@ -456,7 +458,7 @@ Add tests following existing conventions; do not weaken current suites.
 4. GitHub adapter with commit pinning; E2E fixtures.
 5. `bridge/evidence_graph.py` + graph endpoint + catalog completeness tests.
 6. `.opencode/agents/cortex-guide.md` + `bridge/assistant_api.py` + digest tests.
-7. `frontend/src/pages/SbcDeviceView.jsx`, chat drawer, route/nav additions honoring `DESIGN.md` and `UX-CONTRACT.md` (ink-blue panels, amber focus, no invented telemetry, reduced motion, no local-storage drafts or hidden background scans).
+7. `frontend/src/pages/UploadView.jsx` Debian SDK input method and chat drawer honoring `DESIGN.md` and `UX-CONTRACT.md` (ink-blue panels, amber focus, no invented telemetry, reduced motion, no local-storage drafts or hidden background scans). No separate SBC device page or route.
 8. Documentation updates to `README.md`, `ARCHITECTURE.md`, `SECURITY-CLAIMS.md` **only after** implementation exists; no claim of expert accuracy or guaranteed judging outcome.
 
 ---

@@ -1,4 +1,4 @@
-%% Cortex Debian-based SBC automated assessment architecture.
+%% Cortex Debian SDK automated assessment architecture.
 %% Source of truth: ARCHITECTURE.md + existing bridge/Java contracts in this repository.
 %% Solid arrows = implemented/existing path. Thick arrows = new SBC path.
 %% Dotted arrows = advisory or not configured. All new paths are opt-in.
@@ -7,7 +7,7 @@ flowchart TB
     Reviewer["Independent rule reviewer"]
     Auditor["Auditor / receipt verifier"]
 
-    subgraph Edge["Cortex SBC edge device — NEW opt-in trust boundary"]
+    subgraph Edge["Cortex Debian SDK edge device — NEW opt-in trust boundary"]
         direction TB
         Consent["Consent gate<br/>physical button + UI confirmation<br/>expiring signed consent token"]
         Src["Authorized sources<br/>A: local directory / USB mount<br/>B: GitHub repo subdirectory, read-only, commit-pinned"]
@@ -15,7 +15,7 @@ flowchart TB
         Walk["Bounded walker<br/>absolute-root containment, symlink guard<br/>extension allowlist, .git/secrets skip<br/>1 MiB per file, 50 files, 50 MiB total"]
         Preflight["Preflight classifier<br/>PF-001..PF-010 heuristics only<br/>no verdicts, no framework scores"]
         Candidates["Candidate manifest<br/>blocked / flagged / review / clean<br/>redacted reasons + SHA-256 + line hints"]
-        Choice["Operator selection<br/>defaults = flagged + review<br/>explicit approval required"]
+        Choice["Operator confirmation<br/>Fetch & scan grants one bounded consent<br/>non-blocked candidates only"]
         Bundle["Signed bundle builder<br/>manifest + selected bytes<br/>Ed25519 device signature"]
         Identity["Device identity<br/>Ed25519 key, device_id, pairing token"]
     end
@@ -25,7 +25,7 @@ flowchart TB
         Relay["sbc-relay on 127.0.0.1<br/>host-dialed mTLS session, pinned certs<br/>verifies pairing token + device signature"]
         Inbox[("0600 device inbox<br/>staged file + manifest")]
         Boundary["Existing request boundary<br/>loopback peer, Host / Origin checks"]
-        PiAPI["NEW /api/sbc/* endpoints<br/>status, pairing, plan, candidates,<br/>select, ingest"]
+        SdkAPI["Debian SDK API (/api/sbc/*)<br/>fetch · status · pairing<br/>candidates · select · ingest"]
         Guard["Existing 429 expensive-op guard<br/>+ new device policy validator"]
         API["Existing session and assessment API<br/>/api/session, /score, /devices, /compare"]
         Helper["TrinetraBridgeHelper ingest-config<br/>ingestion_method = sbc_device"]
@@ -41,8 +41,7 @@ flowchart TB
 
     subgraph UI["React + Vite workspace — unchanged design system"]
         direction LR
-        Upload["Upload & collect"]
-        DeviceConsole["NEW SBC device console<br/>consent · scan · triage · select · progress"]
+        Upload["Upload & collect<br/>Debian SDK source field<br/>no browser file upload"]
         Results["Results"]
         Chat["NEW Cortex Guide chat drawer"]
         Assurance["Assurance"]
@@ -52,8 +51,8 @@ flowchart TB
     Media["Local directory / USB mount"]
     Ledger["Independent ledger anchor<br/>NOT CONFIGURED"]
 
-    Operator -->|"insert USB / enter repo / press consent"| Consent
-    Operator -->|"review flagged files"| Choice
+    Operator -->|"choose SDK source + press Fetch & scan"| Choice
+    Choice -->|"one expiring signed consent"| Consent
     Consent -->|"short-lived signed scope token"| Src
     Src --> Media
     Src -->|"public repo read, or fine-grained token with Contents: read"| GitHub
@@ -68,8 +67,8 @@ flowchart TB
 
     Bundle ==>|"signed bundle over pinned mTLS"| Relay
     Relay ==>|"staged, hash-verified"| Inbox
-    Inbox ==> PiAPI
-    PiAPI --> Boundary
+    Inbox ==> SdkAPI
+    SdkAPI --> Boundary
     Boundary --> Guard
     Guard -->|"manifest / policy / consent checks"| API
     API -->|"one file per request"| Helper
@@ -79,10 +78,10 @@ flowchart TB
     State --> API
 
     UI -->|"JSON over /api, loopback only"| Boundary
-    DeviceConsole --> PiAPI
-    Relay -->|"scan state + candidate list"| PiAPI
-    PiAPI --> DeviceConsole
-    Choice --> DeviceConsole
+    Upload -->|"session + source coordinates only"| SdkAPI
+    SdkAPI -->|"redacted ingest result"| Upload
+    Relay -->|"scan state + candidate list"| SdkAPI
+    Choice -->|"non-blocked file IDs"| Bundle
     Results --> API
     Assurance --> API
 
@@ -108,6 +107,6 @@ flowchart TB
     classDef new fill:#152126,stroke:#d7a45f,stroke-width:2px,color:#eaf1ee;
     classDef external fill:#070d0f,stroke:#a7b8b5,color:#eaf1ee;
     classDef advisory fill:#070d0f,stroke:#7f9391,stroke-dasharray:4 3,color:#a7b8b5;
-    class Consent,Src,Clone,Walk,Preflight,Candidates,Choice,Bundle,Identity,Relay,Inbox,PiAPI,Graph,Digest,OC,Agent,DeviceConsole,Chat new;
+    class Consent,Src,Clone,Walk,Preflight,Candidates,Choice,Bundle,Identity,Relay,Inbox,SdkAPI,Graph,Digest,OC,Agent,Upload,Chat new;
     class GitHub,Media,Operator,Reviewer,Auditor external;
     class Advisory,Ledger,Training advisory;

@@ -192,6 +192,49 @@ def sbc_status():
     return jsonify({"devices": states or []}), 200
 
 
+@sbc_bp.post("/api/sbc/fetch")
+def sdk_fetch():
+    """Start an SDK-only collection from the Upload & collect workspace.
+
+    The request carries no configuration bytes. The host relay obtains only the
+    signed, operator-confirmed files from the enrolled Debian SDK.
+    """
+    if not sbc_enabled():
+        return _disabled()
+    data = _json_body()
+    if data is None:
+        return _error("JSON request body required", 400)
+    session = str(data.get("session") or "").strip()
+    source_type = str(data.get("source_type") or "").strip()
+    target = str(data.get("target") or "").strip()
+    repo_subdir = data.get("repo_subdir")
+    vendor = str(data.get("vendor") or "auto").strip()
+    if not protocol.valid_session_name(session) or not _session_exists(_root(), session):
+        return _error("session not found", 404)
+    if source_type not in {"local", "github"}:
+        return _error("SDK source_type must be local or github", 400)
+    if not target or len(target) > 512 or any(ch in target for ch in "\x00\r\n"):
+        return _error("SDK source target is invalid", 400)
+    if repo_subdir is not None and not isinstance(repo_subdir, str):
+        return _error("SDK subdirectory is invalid", 400)
+    if vendor != "auto" and not protocol.valid_vendor(vendor):
+        return _error("invalid parser vendor", 400)
+
+    from bridge.sbc_relay import SbcRelay, SbcRelayConfig, SbcRelayError
+
+    try:
+        relay = SbcRelay(SbcRelayConfig.from_env(_root()))
+        result = relay.fetch(
+            session=session, source_type=source_type, target=target,
+            repo_subdir=repo_subdir, vendor=vendor,
+        )
+    except SbcRelayError as exc:
+        message = str(exc)
+        status = 503 if "disabled" in message or "configured" in message else 502
+        return _error(message, status)
+    return jsonify(result), 200
+
+
 @sbc_bp.post("/api/sbc/ingest")
 @expensive_guard
 def sbc_ingest():

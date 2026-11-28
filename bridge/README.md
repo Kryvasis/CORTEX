@@ -13,7 +13,7 @@ All execution, scoring (`TrinetraComplianceScorer`), narrative validation (`Trin
 
 ## Optional SBC and advisory routes
 
-`TRINETRA_SBC_ENABLED` defaults to false; optional `/api/sbc/*` routes then return `404`. When enabled, `bridge/sbc_relay.py` dials the Debian SBC with pinned client-certificate mTLS and calls Flask only from the loopback boundary. `bridge/sbc_protocol.py` stages redacted scan state and validates signed bundles; `bridge/sbc_api.py` performs per-file ingest through the unchanged Java helper with `sbc_device` provenance. The React view at `/sbc-device` is read-only and never pairs, selects or ingests.
+`TRINETRA_SBC_ENABLED` defaults to false; optional `/api/sbc/*` routes then return `404`. When enabled, `bridge/sbc_relay.py` dials the Debian SBC with pinned client-certificate mTLS and calls Flask only from the loopback boundary. `bridge/sbc_protocol.py` stages redacted scan state and validates signed bundles; `bridge/sbc_api.py` performs per-file ingest through the unchanged Java helper with `sbc_device` provenance. `POST /api/sbc/fetch` starts the consented SDK collection from the Upload & collect workspace; the browser sends only session and source coordinates, never configuration bytes. There is no separate SBC device page.
 
 `bridge/evidence_graph.py` exposes `GET /api/session/<name>/evidence-graph?format=json|mermaid|dot` as a derived view with `X-Cortex-Graph-Sha256`; it does not change the chain or receipt. `bridge/assistant_api.py` proxies a loopback-only OpenCode service to the deny-all `cortex-guide` agent and never sends the server-side token to the browser.
 

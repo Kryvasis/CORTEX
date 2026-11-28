@@ -38,7 +38,7 @@ The Assurance page exposes these boundaries directly. An external ledger integra
 | Rule reviewer | Accountable for activating a rule | Reviewer identity, timestamp, version and history in the rule record; optional HMAC proof-of-possession, not a user account |
 | Local host administrator | Controls local files and execution | Trusted in the current local deployment; no claim of resistance |
 | External auditor | Receives reports and receipts | Can run the detached verifier against a receipt and supplied evidence; independent ledger trust is not yet configured |
-| Optional SBC device | Authorized only through a fresh consented scan | Ed25519 device key, six-digit pairing, hashed relay token, bounded walk and redacted candidate manifest; no `/api/*` network path |
+| Optional Debian SDK source | Authorized only through a fresh consented scan | Ed25519 device key, six-digit pairing, hashed relay token, bounded walk and redacted candidate manifest; no `/api/*` network path |
 | Host SBC relay | Initiates the only mTLS connection to the device | Pinned CA/certificate, `0600` inbox, per-file hash checks, replay cache and relay-only loopback calls |
 | Cortex Guide agent | Advisory reader of one sanitized digest | Deny-all permissions except `docs/**` and `.cortex/assistant-digests/**`; no browser-side OpenCode token |
 

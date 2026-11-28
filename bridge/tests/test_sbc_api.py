@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import stat
+from types import SimpleNamespace
 
 import pytest
 
@@ -57,6 +58,44 @@ def test_sbc_routes_are_opt_in(tmp_path, monkeypatch):
     client = app_module.app.test_client()
     assert client.get("/api/sbc/status").status_code == 404
     assert client.post("/api/sbc/pair", json={}).status_code == 404
+
+
+def test_sdk_fetch_takes_only_session_and_source_coordinates(sbc_client, monkeypatch):
+    client, root = sbc_client
+    make_session(root, "sdk-session")
+    calls: dict = {}
+
+    class FakeRelay:
+        def __init__(self, config):
+            calls["config"] = config
+
+        def fetch(self, **kwargs):
+            calls["fetch"] = kwargs
+            return {"bundle_id": "bun_fake0001", "session": kwargs["session"], "results": []}
+
+    monkeypatch.setattr("bridge.sbc_relay.SbcRelayConfig", SimpleNamespace(from_env=lambda _: object()))
+    monkeypatch.setattr("bridge.sbc_relay.SbcRelay", FakeRelay)
+
+    response = client.post("/api/sbc/fetch", json={
+        "session": "sdk-session",
+        "source_type": "local",
+        "target": "/srv/authorized-configs",
+        "vendor": "auto",
+    })
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert calls["fetch"] == {
+        "session": "sdk-session",
+        "source_type": "local",
+        "target": "/srv/authorized-configs",
+        "repo_subdir": None,
+        "vendor": "auto",
+    }
+    assert response.get_json()["session"] == "sdk-session"
+
+    missing = client.post("/api/sbc/fetch", json={
+        "session": "unknown-session", "source_type": "local", "target": "/srv/configs",
+    })
+    assert missing.status_code == 404
 
 
 def test_existing_loopback_and_origin_boundary_still_applies(sbc_client):

@@ -48,6 +48,8 @@ def make_relay(tmp_path: Path):
             holder["token"] = str(payload["token"])
             return 200, {"stored": True}
         if method == "GET" and path == "/pair/token":
+            if "token" not in holder:
+                return 404, {"error": "not paired"}
             return 200, {"token": holder["token"]}
         if method == "GET" and path == "/scan/status":
             return 200, {
@@ -55,6 +57,10 @@ def make_relay(tmp_path: Path):
                 "state": "SCANNING",
                 "device_id": material["device_id"],
             }
+        if method == "POST" and path == "/consent":
+            return 201, {"consent_id": "con_test1234567890"}
+        if method == "POST" and path == "/scan":
+            return 200, material["candidates"]
         if method == "GET" and path == "/candidates":
             return 200, material["candidates"]
         if method == "GET" and path == "/bundle/manifest":
@@ -84,6 +90,7 @@ def make_relay(tmp_path: Path):
             record = protocol.publish_candidates(tmp_path, device_id, payload["manifest"])
             return 202, {"state": record["state"]}
         if method == "POST" and path == "/api/sbc/select":
+            holder["selection"] = payload["selection"]
             record = protocol.publish_selection(tmp_path, device_id, payload["selection"])
             return 202, {"state": record["state"]}
         if method == "POST" and path == "/api/sbc/ingest":
@@ -153,6 +160,25 @@ def test_relay_verifies_bundle_stages_privately_and_cleans_up(tmp_path):
     assert material["bundle"]["bundle_id"] in replayed["used"]
     with pytest.raises(protocol.SbcProtocolError, match="already"):
         protocol.check_and_mark_bundle(tmp_path, material["bundle"]["bundle_id"], "sbc-edge-01", "sbc-demo")
+
+
+def test_relay_fetch_sends_only_source_coordinates_and_uses_requested_session(tmp_path):
+    relay, material, holder, sbc_calls, flask_calls = make_relay(tmp_path)
+
+    result = relay.fetch(
+        session="workspace-session", source_type="local",
+        target=str(material["root"]),
+    )
+
+    assert ("POST", "/consent") in sbc_calls
+    assert ("POST", "/scan") in sbc_calls
+    assert ("POST", "/api/sbc/candidates") in flask_calls
+    assert ("POST", "/api/sbc/ingest") in flask_calls
+    assert holder["selection"]["session_name"] == "workspace-session"
+    assert holder["selection"]["session_target"] == str(material["root"])
+    assert holder["selection"]["selected_file_ids"] == [material["file_id"]]
+    assert result["selected_count"] == 1
+    assert result["results"][0]["status"] == "ingested"
 
 
 def test_relay_revoke_drops_authorization(tmp_path):

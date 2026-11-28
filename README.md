@@ -44,15 +44,15 @@ TRINETRA_BRIDGE_PORT=5001 make start
 8. Compare successive device observations, inspect subnet topology, export reports, and generate a signed integrity receipt after chain verification.
 9. Open Assurance to inspect executable coverage, vendor depth, accuracy status, and trust boundaries.
 
-## Optional Debian-based SBC workflow
+## Optional Debian SDK workflow
 
-Set `TRINETRA_SBC_ENABLED=true` only for a loopback deployment with an enrolled Debian-based SBC and host relay. With the flag unset or false, `make start` and every existing route behave exactly as before.
+Set `TRINETRA_SBC_ENABLED=true` only for a loopback deployment with an enrolled Debian SDK device and host relay. With the flag unset or false, `make start` and every existing route behave exactly as before.
 
-When enabled, the SBC handles only discovery and selection hand-off: it displays a six-digit pairing code, asks for a 300-second expiring consent, walks one allowlisted local root or one commit-pinned GitHub repository subdirectory, and emits a compact candidate manifest with redacted `PF-001`–`PF-010` flags. The operator confirms which files to transfer on the SBC. The host relay dials the SBC over pinned client-certificate mTLS, stages only selected files in a `0600` inbox, and calls Flask `/api/sbc/*` from `127.0.0.1`; SBC code never calls `/api/*` directly.
+The SDK is an input method inside **Upload & collect**, not a separate page. Choose **Debian SDK**, enter an allowlisted local source path (or a GitHub repository URL and optional subdirectory) with a session name, then press **Fetch & scan**. That click grants one expiring consent; the SDK walks only the authorized scope, emits a redacted candidate manifest with `PF-001`–`PF-010` hints, and transfers only non-blocked configurations. No configuration file is uploaded or pasted in the browser: the host relay dials the SDK over pinned client-certificate mTLS, stages the selected bytes in a `0600` inbox, and calls Flask `/api/sbc/*` from `127.0.0.1`. SDK code never calls `/api/*` directly.
 
-Every selected file then enters the unchanged `TrinetraBridgeHelper ingest-config` path with provenance `sbc_device`. Java remains authoritative for verdicts and scores. The derived evidence graph is a read-only view with `X-Cortex-Graph-Sha256`, and the existing receipt still commits only to recorded Java chain hashes. Cortex Guide is a deny-all, read-only OpenCode agent that explains a sanitized digest and cannot change evidence, consent, selection or scores.
+Every selected file enters the unchanged `TrinetraBridgeHelper ingest-config` path with provenance `sbc_device`. Java remains authoritative for verdicts and scores. The derived evidence graph is a read-only view with `X-Cortex-Graph-Sha256`, and the receipt still commits only to recorded Java chain hashes. Cortex Guide is a deny-all, read-only OpenCode agent that explains a sanitized digest and cannot change evidence, consent, selection or scores.
 
-The workspace route `/sbc-device` publishes this boundary as **“SBC proposes. Human selects. Java decides.”** It shows only recorded scan state and redacted candidate metadata; it does not pair, authorize, revoke, select or ingest. There are no local-storage drafts, invented telemetry or hidden background scans.
+There is no separate SBC device route. The browser sends only a session name and source coordinates; it never receives, holds or uploads SDK configuration bytes, and it cannot pair, revoke or change a verdict.
 
 Optional private GitHub access uses `CORTEX_SBC_GITHUB_TOKEN` or `SBC_GITHUB_TOKEN` in the relay/SBC environment only. Request fields named `token`, `credential`, `password` or `secret` are rejected. Clones are shallow and commit-pinned with hooks, submodules, redirects, extra protocols and credential helpers disabled.
 
@@ -90,11 +90,12 @@ Key locations:
 | Compliance mappings | `config/compliance_manifest.json` |
 | Governed recognition rules | `config/vendor_training_map.json` |
 | Live probe scripts | `stat_scripts/` |
-| Optional SBC agent | `sbc_agent/` |
+| Optional Debian SDK agent | `sbc_agent/` |
 | SBC relay, protocol and loopback API | `bridge/sbc_relay.py`, `bridge/sbc_protocol.py`, `bridge/sbc_api.py` |
 | Derived evidence graph | `bridge/evidence_graph.py` |
 | Advisory chat proxy and agent | `bridge/assistant_api.py`, `.opencode/agents/cortex-guide.md` |
-| SBC workspace and guide drawer | `frontend/src/pages/SbcDeviceView.jsx`, `frontend/src/components/GuideChat.jsx` |
+| Debian SDK source in Upload & collect | `frontend/src/pages/UploadView.jsx` |
+| Guide drawer | `frontend/src/components/GuideChat.jsx` |
 | Accuracy contract | `validation/README.md` |
 | Trust model | `SECURITY-CLAIMS.md` |
 
@@ -210,7 +211,8 @@ make doctor
 | GET | `/api/session/<name>/integrity-receipt` | Generate locally signed receipt after chain verification |
 | POST | `/api/assurance/verify-receipt` | Verify receipt signature and available local evidence |
 | GET | `/api/assurance/capabilities` | Publish implementation/validation boundaries |
-| GET | `/api/sbc/status` | Published SBC scan state for the read-only workspace view |
+| GET | `/api/sbc/status` | Published Debian SDK scan state (no browser uploads) |
+| POST | `/api/sbc/fetch` | Start an SDK-only collection from Upload & collect; no config bytes in the request |
 | POST | `/api/sbc/pair` | Relay-only pairing; use only from the host relay |
 | POST | `/api/sbc/candidates`, `/api/sbc/select`, `/api/sbc/ingest` | Relay-only candidate, selection and per-file ingest hand-off |
 | GET | `/api/session/<name>/evidence-graph?format=json\|mermaid\|dot` | Derived read-only graph view with `X-Cortex-Graph-Sha256` |

@@ -113,6 +113,39 @@ def _parse_ls_remote(stdout: str) -> tuple[str, str]:
     return branch, commit
 
 
+def resolve_github_head(
+    repo_url: Any,
+    *,
+    credential: str | None = None,
+    transport: GitTransport | None = None,
+) -> dict:
+    """Resolve the current default-branch commit without cloning repository code.
+
+    The result is used only to pin a signed consent; no repository bytes are
+    read, executed or retained here.
+    """
+    canonical = validate_github_repo_url(repo_url)
+    try:
+        with tempfile.TemporaryDirectory(prefix="cortex-sbc-lsremote-") as work_raw:
+            work = Path(work_raw)
+            home = work / "home"
+            home.mkdir(mode=0o700)
+            listed = _run_git(
+                [*_git_args(), "ls-remote", "--symref", "--", canonical],
+                _git_env(credential, home),
+                None,
+                transport,
+            )
+            if listed.returncode != 0:
+                raise SourceAdapterError("GitHub repository is unavailable or unauthorized")
+            branch, commit = _parse_ls_remote(str(listed.stdout or ""))
+            return {"repo_url": canonical, "branch": branch, "commit": commit}
+    except SourceAdapterError:
+        raise
+    except Exception as exc:
+        raise SourceAdapterError("GitHub commit could not be resolved safely") from exc
+
+
 def _resolve_base(clone_dir: Path, subdir: str | None) -> Path:
     root = clone_dir.resolve(strict=True)
     candidate = clone_dir if subdir is None else clone_dir / subdir

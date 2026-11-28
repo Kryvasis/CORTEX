@@ -157,7 +157,7 @@ flowchart TB
 - The signed receipt proves integrity inside the local assessor boundary. The
   independent ledger shown at the edge is deliberately marked as not configured.
 
-## Optional Debian-based SBC path
+## Optional Debian SDK path
 
 This path is disabled by default. When `TRINETRA_SBC_ENABLED` is unset or false,
 the routes return `404` and `make start` is unchanged. When enabled, the SBC is
@@ -166,31 +166,33 @@ both sides.
 
 ```mermaid
 flowchart LR
-    Operator["Operator"] -->|"consent + selection"| SBC["Debian SBC<br/>bounded local / pinned GitHub scan<br/>PF-001–PF-010 advisory screen"]
-    SBC <-->|"pinned client-certificate mTLS"| Relay["Host relay<br/>0600 inbox · no listener"]
+    Operator["Operator"] -->|"Fetch & scan in Upload & collect"| SDK["Debian SDK<br/>bounded local / pinned GitHub scan<br/>PF-001–PF-010 advisory screen"]
+    SDK <-->|"pinned client-certificate mTLS"| Relay["Host relay<br/>0600 inbox · no listener"]
     Relay -->|"loopback /api/sbc/* only"| API["Flask SBC API<br/>validate · stage · authorize"]
     API -->|"same helper + sbc_device provenance"| Helper["Java ingest / evaluate / score"]
     Helper --> Sessions[("Session evidence + chain")]
     Helper --> Graph["Derived evidence graph<br/>JSON / Mermaid / DOT"]
     Sessions --> Receipt["Signed integrity receipt"]
-    Graph --> UI["SBC device + Results views"]
+    Graph --> UI["Upload & collect SDK source + Results views"]
     Sessions --> Digest["Sanitized assistant digest<br/>0600"]
     Digest --> Guide["cortex-guide agent<br/>deny-all except digest/docs reads"]
     Guide --> Proxy["Loopback chat proxy"]
     Proxy --> UI
 ```
 
-1. The SBC displays a six-digit code and signs a consent bounded to one canonical
-   local root or one GitHub commit SHA. The relay stages the challenge, calls
-   `/api/sbc/pair` on loopback and delivers the issued token only back to the SBC
-   over mTLS. Flask stores only the token SHA-256.
+1. The Debian SDK displays a six-digit pairing code. Selecting **Debian SDK** in
+   Upload & collect and pressing **Fetch & scan** grants one expiring consent
+   bounded to one canonical local root or one GitHub commit SHA. The relay stages
+   the challenge, calls `/api/sbc/pair` on loopback and delivers the issued token
+   only back to the SDK over mTLS. Flask stores only the token SHA-256.
 2. The SBC walks the consented scope under file/count/size caps and returns
    redacted candidates: relative path, SHA-256, byte count, vendor hint, rule ID,
    line number and token class. No raw configuration text, credential value or
    verdict is in that manifest.
-3. The operator selects files on the SBC. The relay verifies the Ed25519 bundle
-   signature, consent freshness, replay status and per-file hashes before staging
-   each selected file and calling `/api/sbc/ingest` once per file.
+3. The fetch action authorizes the non-blocked candidates; blocked files stay on
+   the SDK. The relay verifies the Ed25519 bundle signature, consent freshness,
+   replay status and per-file hashes before staging each selected file and calling
+   `/api/sbc/ingest` once per file.
 4. Flask invokes the unchanged Java helper with provenance `sbc_device`. Java
    still creates every verdict and score; the receipt still signs only chain
    hashes. The evidence graph is built afterwards as a derived, read-only view

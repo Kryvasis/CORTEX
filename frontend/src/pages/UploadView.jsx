@@ -117,10 +117,14 @@ export default function UploadView({ api, toast }) {
   const [fetchPort, setFetchPort] = useState('22')
   const [fetchAuthToken, setFetchAuthToken] = useState('')
   const [fetchAuthHeader, setFetchAuthHeader] = useState('Authorization')
+  const [sdkSourceType, setSdkSourceType] = useState('local')
+  const [sdkTarget, setSdkTarget] = useState('')
+  const [sdkSubdir, setSdkSubdir] = useState('')
   const [errors, setErrors] = useState({})
   const abortRef = useRef(null)
   useEffect(() => () => abortRef.current?.abort(), [])
   const isWebsite = inputMode === 'fetch' && fetchSourceType === 'website'
+  const isSdk = inputMode === 'sbc'
 
   async function beginActivity(sessionName, operationId, mode, itemCount) {
     announceActivity({ session: sessionName, operationId, open: true })
@@ -208,6 +212,17 @@ export default function UploadView({ api, toast }) {
       const d = deviceId.trim()
       if (!d) e.deviceId = 'Device ID is required'
       else if (!DEVICE_RE.test(d)) e.deviceId = 'Only letters, numbers, dots, hyphens, underscores (max 128)'
+    } else if (isSdk) {
+      const target = sdkTarget.trim()
+      if (!target) e.sdkTarget = sdkSourceType === 'local' ? 'Enter an allowlisted SDK source path' : 'Enter a GitHub repository URL'
+      else if (target.length > 512 || target.includes('\u0000') || target.includes('\r') || target.includes('\n')) e.sdkTarget = 'Source value is too long or contains control characters'
+      else if (sdkSourceType === 'github' && !/^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/?$/.test(target)) {
+        e.sdkTarget = 'Use https://github.com/<owner>/<repo>'
+      }
+      const subdir = sdkSubdir.trim()
+      if (sdkSourceType === 'github' && subdir && !/^[A-Za-z0-9._/-]+$/.test(subdir)) {
+        e.sdkSubdir = 'Subdirectory must be a relative path inside the repository'
+      }
     } else {
       const d = deviceId.trim()
       const target = fetchTarget.trim()
@@ -251,7 +266,8 @@ export default function UploadView({ api, toast }) {
   const canSubmit = !loading && session.trim() && (
     inputMode === 'file' ? files.length > 0 :
       inputMode === 'text' ? !!configText.trim() :
-        !!fetchTarget.trim() && !!deviceId.trim()
+        isSdk ? !!sdkTarget.trim() :
+          !!fetchTarget.trim() && !!deviceId.trim()
   )
 
   const changeInputMode = mode => {
@@ -261,6 +277,7 @@ export default function UploadView({ api, toast }) {
     else next.delete('source')
     setSearchParams(next, { replace: true })
     setErrors({})
+    setBulkResults([])
     if (mode !== 'fetch') {
       setFetchPassword('')
       setFetchSshKey('')
@@ -294,7 +311,7 @@ export default function UploadView({ api, toast }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: sessionName,
-          target: inputMode === 'fetch'
+          target: isSdk ? sdkTarget.trim() : inputMode === 'fetch'
             ? deviceId.trim()
             : (files[0]?.name ? deriveDeviceId(files[0].name) : deviceId.trim()) || deviceId.trim(),
         }),
@@ -316,8 +333,55 @@ export default function UploadView({ api, toast }) {
       clearTimeout(createTimeout)
     }
 
-    const activityMode = inputMode === 'text' ? 'paste' : inputMode === 'fetch' ? (fetchSourceType === 'ip' ? 'ssh' : 'url') : 'file'
+    const activityMode = isSdk ? 'sbc' : inputMode === 'text' ? 'paste' : inputMode === 'fetch' ? (fetchSourceType === 'ip' ? 'ssh' : 'url') : 'file'
     await beginActivity(sessionName, operationId, activityMode, inputMode === 'file' ? files.length : 1)
+
+    if (isSdk) {
+      const timeoutId = setTimeout(() => controller.abort(), 180000)
+      try {
+        const response = await fetch(`${api}/sbc/fetch`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Cortex-Operation': operationId },
+          body: JSON.stringify({
+            session: sessionName,
+            source_type: sdkSourceType,
+            target: sdkTarget.trim(),
+            repo_subdir: sdkSourceType === 'github' ? sdkSubdir.trim() || undefined : undefined,
+            vendor: vendorVal,
+          }),
+          signal: controller.signal,
+        })
+        if (!response.ok) {
+          const detail = await response.json().catch(() => ({ error: 'SDK collection failed' }))
+          throw new Error(detail.error || `SDK collection failed (${response.status})`)
+        }
+        const data = await response.json()
+        if (controller.signal.aborted) return
+        rememberSession(sessionName)
+        const rows = Array.isArray(data.results) ? data.results : []
+        setBulkResults(rows.map(row => ({
+          fileName: row.file_id,
+          deviceId: row.file_id,
+          status: row.status === 'ingested' ? 'success' : 'error',
+          message: row.status === 'ingested'
+            ? `assessment ${row.assessment_id || 'recorded'}${row.passed !== undefined ? ` — ${row.passed} passed, ${row.failed} failed, ${row.unrecognized_count} unrecognized` : ''}`
+            : (row.error || 'SDK ingest failed'),
+        })))
+        const succeeded = rows.filter(row => row.status === 'ingested').length
+        await finishActivity(sessionName, operationId, succeeded === rows.length ? 'success' : succeeded ? 'partial' : 'error', succeeded, rows.length - succeeded)
+        toast(succeeded ? `Fetched ${succeeded} configuration${succeeded === 1 ? '' : 's'} from the Debian SDK` : 'No configurations were ingested from the SDK', succeeded ? 'success' : 'error')
+      } catch (err) {
+        const message = err.name === 'AbortError' ? 'SDK collection timed out. Check the enrolled device.' : err.message
+        setBulkResults([{ fileName: 'Debian SDK', deviceId: 'sdk', status: 'error', message }])
+        await finishActivity(sessionName, operationId, err.name === 'AbortError' ? 'cancelled' : 'error', 0, 1)
+        toast(message, 'error')
+      } finally {
+        clearTimeout(timeoutId)
+        abortRef.current = null
+        setLoading(false)
+      }
+      return
+    }
 
     if (inputMode === 'fetch') {
       const timeoutId = setTimeout(() => controller.abort(), 45000)
@@ -521,13 +585,13 @@ export default function UploadView({ api, toast }) {
         index="01"
         label="Ingest"
         title="Upload & collect"
-        description="Choose your evidence source. Device exports support mapped configuration checks; public websites receive a separate, limited surface observation."
+        description="Choose your evidence source. Device exports, pasted text, authorized targets and the Debian SDK feed the same configuration checks; public websites receive a separate, limited surface observation."
       />
 
       <fieldset className="form-group choice-fieldset" disabled={loading || websiteBusy}>
         <legend>Input method</legend>
         <div className="input-mode-switch">
-          {[['file', 'File Upload'], ['text', 'Paste Config'], ['fetch', 'Collect from Network']].map(([mode, label]) => (
+          {[['file', 'File Upload'], ['text', 'Paste Config'], ['fetch', 'Collect from Network'], ['sbc', 'Debian SDK']].map(([mode, label]) => (
             <button key={mode} type="button" aria-pressed={inputMode === mode} className={`btn-secondary ${inputMode === mode ? 'btn-primary' : ''}`} onClick={() => { changeInputMode(mode); setBulkResults([]) }}>{label}</button>
           ))}
         </div>
@@ -575,6 +639,55 @@ export default function UploadView({ api, toast }) {
             />
             {errors.config && <div className="field-error">{errors.config}</div>}
           </div>
+        ) : isSdk ? (
+          <section className="fetch-panel" aria-labelledby="sdk-heading">
+            <div className="fetch-heading-row">
+              <div>
+                <span className="benchmark-eyebrow">Optional source</span>
+                <h2 id="sdk-heading">Debian SDK collection</h2>
+              </div>
+              <span className="fetch-security-note">No file is uploaded from this browser</span>
+            </div>
+            <div className="source-type-switch" role="group" aria-label="SDK source type">
+              {[['local', 'Allowlisted directory'], ['github', 'GitHub repository']].map(([source, label]) => (
+                <button
+                  key={source}
+                  type="button"
+                  className={sdkSourceType === source ? 'is-selected' : ''}
+                  aria-pressed={sdkSourceType === source}
+                  onClick={() => { setSdkSourceType(source); setSdkSubdir(''); setErrors({}) }}
+                >{label}</button>
+              ))}
+            </div>
+            <div className="form-group">
+              <label htmlFor="sdk-target">{sdkSourceType === 'local' ? 'SDK source path' : 'Repository URL'}</label>
+              <input
+                id="sdk-target"
+                type="text"
+                value={sdkTarget}
+                onChange={e => { setSdkTarget(e.target.value); setErrors(prev => ({ ...prev, sdkTarget: null })) }}
+                placeholder={sdkSourceType === 'local' ? '/srv/authorized-configs' : 'https://github.com/owner/repo'}
+                aria-invalid={Boolean(errors.sdkTarget)}
+              />
+              {errors.sdkTarget && <div className="field-error">{errors.sdkTarget}</div>}
+              <p className="fetch-detail">{sdkSourceType === 'local'
+                ? 'The path must be inside the allowlist on the enrolled Debian SDK.'
+                : 'The SDK pins the current commit and clones read-only; no repository code is executed.'}</p>
+            </div>
+            {sdkSourceType === 'github' && <div className="form-group">
+              <label htmlFor="sdk-subdir">Repository subdirectory (optional)</label>
+              <input
+                id="sdk-subdir"
+                type="text"
+                value={sdkSubdir}
+                onChange={e => { setSdkSubdir(e.target.value); setErrors(prev => ({ ...prev, sdkSubdir: null })) }}
+                placeholder="configs/production"
+                aria-invalid={Boolean(errors.sdkSubdir)}
+              />
+              {errors.sdkSubdir && <div className="field-error">{errors.sdkSubdir}</div>}
+            </div>}
+            <p className="fetch-detail">Pressing Fetch grants one expiring consent. The SDK screens candidates, transfers only non-blocked files to the host relay over pinned mTLS, and Java remains authoritative for every verdict.</p>
+          </section>
         ) : (
           <section className="fetch-panel" aria-labelledby="fetch-heading">
             <div className="fetch-heading-row">
@@ -696,7 +809,7 @@ export default function UploadView({ api, toast }) {
               />
               {errors.session && <div className="field-error">{errors.session}</div>}
             </div>
-            <div className="form-group">
+            {!isSdk && <div className="form-group">
               <label htmlFor="upload-device">Device ID {isBulk && <span className="field-help">(derived from filenames in bulk)</span>}</label>
               <input
                 id="upload-device"
@@ -708,7 +821,8 @@ export default function UploadView({ api, toast }) {
                 aria-invalid={Boolean(errors.deviceId)}
               />
               {errors.deviceId && <div className="field-error">{errors.deviceId}</div>}
-            </div>
+            </div>}
+            {isSdk && <p className="field-help">Device IDs are derived from the SDK's candidate paths; no device ID is entered in the browser.</p>}
           </section>
 
           <section className="form-section" aria-labelledby="parser-heading">
@@ -732,7 +846,7 @@ export default function UploadView({ api, toast }) {
             </div>
           </section>
 
-          <details className="hardware-details advanced-fields" open={Boolean(errors.serialNumber || errors.hardwareModel || errors.osVersion) || undefined}>
+          {!isSdk && <details className="hardware-details advanced-fields" open={Boolean(errors.serialNumber || errors.hardwareModel || errors.osVersion) || undefined}>
             <summary>Device details <span className="field-help">Optional</span></summary>
             <div className="form-group">
               <label htmlFor="hardware-serial">Serial number</label>
@@ -749,11 +863,11 @@ export default function UploadView({ api, toast }) {
               <input id="hardware-os" type="text" value={osVersion} onChange={e => { setOsVersion(e.target.value); setErrors(prev => ({ ...prev, osVersion: null })) }} placeholder="Blank detects from config header" />
               {errors.osVersion && <div className="field-error">{errors.osVersion}</div>}
             </div>
-          </details>
+          </details>}
 
           <div className="collect-actions">
             <button type="submit" className="btn-primary" disabled={!canSubmit}>
-              {loading ? <><Spinner size={14} /> {isBulk ? `Uploading ${bulkResults.filter(r => r.status === 'success').length}/${files.length}` : inputMode === 'fetch' ? 'Collecting & scanning…' : 'Processing…'} </> : isBulk ? `Scan ${files.length} files` : inputMode === 'fetch' ? 'Collect & scan' : 'Run compliance scan'}
+              {loading ? <><Spinner size={14} /> {isBulk ? `Uploading ${bulkResults.filter(r => r.status === 'success').length}/${files.length}` : isSdk ? 'Fetching from SDK…' : inputMode === 'fetch' ? 'Collecting & scanning…' : 'Processing…'} </> : isBulk ? `Scan ${files.length} files` : isSdk ? 'Fetch & scan' : inputMode === 'fetch' ? 'Collect & scan' : 'Run compliance scan'}
             </button>
             <p>Only assess systems you are authorized to collect from.</p>
           </div>

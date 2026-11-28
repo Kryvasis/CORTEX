@@ -23,10 +23,10 @@ from typing import Any
 
 from . import config
 from .errors import SbcAgentError
-from .github_adapter import GitTransport
+from .github_adapter import GitTransport, resolve_github_head
 from .keys import load_private_key, public_key_b64
 from .scanner import ScanSession
-from .util import iso_z, sha256_bytes, utc_now, valid_device_id
+from .util import iso_z, sha256_bytes, utc_now, valid_device_id, valid_metadata, valid_session_name
 
 _PAIR_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -144,11 +144,28 @@ class SbcAgentService:
             raise SbcAgentError("no candidate manifest is available")
         return self.scan.candidate_manifest
 
-    def select(self, selected_file_ids: list[str], metadata: dict | None = None) -> dict:
+    def resolve_github_head(self, repo_url: Any) -> dict:
+        """Pin a consent to the repository's current default-branch commit."""
+        credential = os.getenv("CORTEX_SBC_GITHUB_TOKEN") or os.getenv("SBC_GITHUB_TOKEN")
+        return resolve_github_head(repo_url, credential=credential)
+
+    def select(
+        self,
+        selected_file_ids: list[str],
+        metadata: dict | None = None,
+        session_name: str | None = None,
+        session_target: str | None = None,
+    ) -> dict:
+        name = self.session_name if session_name is None else session_name
+        target = self.session_target if session_target is None else session_target
+        if not valid_session_name(name):
+            raise SbcAgentError("invalid Cortex session name")
+        if not isinstance(target, str) or not valid_metadata(target) or not target.strip():
+            raise SbcAgentError("invalid session target")
         selection = self.scan.select(selected_file_ids)
         self._bundle = self.scan.build_bundle(
-            session_name=self.session_name,
-            session_target=self.session_target,
+            session_name=name,
+            session_target=target,
             metadata=metadata,
         )
         return {"manifest": self._bundle["manifest"], "selected_file_ids": selection["selected_file_ids"]}
@@ -270,10 +287,15 @@ class _SbcHandler(http.server.BaseHTTPRequestHandler):
                     body.get("repo_subdir"),
                     known,
                 ))
+            elif path == "/resolve/github" and method == "POST":
+                self._send_json(200, service.resolve_github_head(self._read_json().get("repo_url")))
             elif path == "/select" and method == "POST":
                 body = self._read_json()
                 self._send_json(200, service.select(
-                    list(body.get("selected_file_ids") or []), body.get("metadata")
+                    list(body.get("selected_file_ids") or []),
+                    body.get("metadata"),
+                    body.get("session_name"),
+                    body.get("session_target"),
                 ))
             else:
                 self._send_json(404, {"error": "not found"})

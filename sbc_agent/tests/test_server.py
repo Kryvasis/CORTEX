@@ -37,6 +37,24 @@ def _service(tmp_path):
     return service, root, key_path, token_file
 
 
+def test_select_can_target_the_workspace_session(tmp_path):
+    service, root, _, _ = _service(tmp_path)
+    service.create_consent(source_type="local", local_root=root)
+    candidates = service.scan_local(str(root))
+    file_id = candidates["files"][0]["file_id"]
+
+    service.select(
+        [file_id],
+        session_name="workspace-session",
+        session_target=str(root),
+    )
+
+    manifest = service.bundle_manifest()
+    assert manifest["session"] == {"name": "workspace-session", "target": str(root)}
+    with pytest.raises(SbcAgentError, match="session name"):
+        service.select([file_id], session_name="bad;name")
+
+
 def test_pairing_challenge_is_six_digits_and_token_file_is_0600(tmp_path):
     service, _, key_path, token_file = _service(tmp_path)
     challenge = service.pairing_challenge()
