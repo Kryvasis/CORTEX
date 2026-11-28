@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
 import SceneHeader from '../components/SceneHeader'
 import { validSession } from '../utils/activeSession'
+import { computeBlastLayers } from '../utils/blastLayers'
 
 const color = r => r < 0 ? '#616d66' : r >= 80 ? '#a8c9b4' : r >= 50 ? '#d9c596' : '#e4a59c'
 
@@ -49,12 +50,72 @@ export default function TopologyView({ api, toast }) {
           {edges.map((ed, i) => {
             const a = nodes.findIndex(n => n.device_id === ed.a); const b = nodes.findIndex(n => n.device_id === ed.b);
             if (a < 0 || b < 0) return null
-            return <g key={i}><line x1={pos[a].x} y1={pos[a].y} x2={pos[b].x} y2={pos[b].y} stroke="#4c5250" strokeWidth={2} /><text x={(pos[a].x + pos[b].x) / 2} y={(pos[a].y + pos[b].y) / 2 - 6} fill="#b2b8b4" fontSize={11}>{ed.subnet}</text></g>
+            return <g key={i}><line x1={pos[a].x} y1={pos[a].y} x2={pos[b].x} y2={pos[b].y} stroke="#4c5250" strokeWidth={2} /><text x={(pos[a].x + pos[b].x) / 2} y={(pos[a].y + pos[b].y) / 2 - 6} fill="#b2b8b4" fontSize={11}>{ed.subnet || ed.via.split(' (')[0]}</text></g>
           })}
           {nodes.map((n, i) => <g key={n.device_id}><circle cx={pos[i].x} cy={pos[i].y} r={26} fill={color(n.pass_rate)} stroke="#e6ece7" strokeWidth={2} /><text x={pos[i].x} y={pos[i].y + 4} textAnchor="middle" fontSize={11} fill="#111412">{(n.pass_rate < 0 ? '—' : n.pass_rate + '%')}</text><text x={pos[i].x} y={pos[i].y + 44} textAnchor="middle" fill="#f0f2ef" fontSize={12}>{n.device_id}{n.hostname ? ` (${n.hostname})` : ''}</text><text x={pos[i].x} y={pos[i].y + 58} textAnchor="middle" fill="#b2b8b4" fontSize={11}>{n.vendor} · {(n.failed_controls || []).join(', ') || 'no fails'}</text></g>)}
         </svg></div>
       </section>
       <section className="card"><h2>Blast paths (interface → rule → control)</h2>{nodes.map(n => <details key={n.device_id} className="evidence-disclosure"><summary>{n.device_id} — {(n.failed_controls || []).join(', ') || 'no recorded fails'}</summary>{['V-003','V-006','V-013','V-057','V-071'].map(vc => <div key={vc}><strong>{vc}</strong>{((blast[n.device_id]?.[vc]) || []).length === 0 ? <span> — no path</span> : (blast[n.device_id][vc]).map((p, j) => <p key={j}><code>{p.interface || p.acl || '?'}</code> · {p.via} · {p.effect}{p.rule ? ` · ${p.rule}` : ''}</p>)}</div>)}</details>)}</section>
+      <BlastOnion topo={topo} />
     </>}
   </div>
+}
+
+const RING_R = [0, 100, 195, 290];
+const short = (s, n) => String(s || '').length > n ? String(s).slice(0, n - 1) + '…' : String(s || '');
+
+function BlastOnion({ topo }) {
+  const withFails = (topo.nodes || []).filter(n => (n.failed_controls || []).length > 0);
+  const [dev, setDev] = useState('');
+  const [code, setCode] = useState('');
+  const deviceId = dev || (withFails[0] && withFails[0].device_id) || '';
+  const device = (topo.nodes || []).find(n => n.device_id === deviceId);
+  const codes = device ? (device.failed_controls || []).filter(c => ((topo.blast_paths || {})[deviceId] || {})[c]) : [];
+  const vcode = code && codes.includes(code) ? code : (codes[0] || '');
+  const g = useMemo(() => deviceId && vcode ? computeBlastLayers(topo, deviceId, vcode) : null, [topo, deviceId, vcode]);
+  const SZ = 2 * (RING_R[3] + 80);
+  const C = SZ / 2;
+  const at = (ring, i, n) => {
+    if (ring === 0) return { x: C, y: C };
+    const a = -Math.PI / 2 + (i * 2 * Math.PI) / Math.max(n, 1);
+    return { x: C + RING_R[ring] * Math.cos(a), y: C + RING_R[ring] * Math.sin(a) };
+  };
+  const nodePos = new Map();
+  if (g && !g.error) {
+    nodePos.set('core', at(0, 0, 1));
+    g.rings.forEach((ring, ri) => ring.forEach((n, i) => nodePos.set(`${ri}-${i}`, at(ri + 1, i, ring.length))));
+  }
+  const pt = key => nodePos.get(key) || { x: C, y: C };
+  const ref = l => l.fl === -1 ? 'core' : `${l.fl}-${l.fi}`;
+  const refTo = l => `${l.tl}-${l.ti}`;
+  if (!withFails.length) return <section className="card"><h2>Blast layers</h2><p>No failing controls in this session — nothing to layer.</p></section>;
+  return <section className="card" aria-labelledby="blast-heading">
+    <h2 id="blast-heading">Blast layers (onion)</h2>
+    <p className="field-help">Core = the failing finding. Ring 1 = direct exposures. Ring 2 = subnets they reach. Ring 3 = peer devices on those subnets (lateral blast). Red = sensitive. Dashed = CDP/LLDP neighbor, possibly unresolved. Config-inferred, not live reachability.</p>
+    <div className="assessment-toolbar">
+      <label>Device<select value={deviceId} onChange={e => { setDev(e.target.value); setCode('') }}>{withFails.map(n => <option key={n.device_id} value={n.device_id}>{n.device_id} ({(n.failed_controls || []).length} fails)</option>)}</select></label>
+      <label>Control<select value={vcode} onChange={e => setCode(e.target.value)}>{codes.map(c => <option key={c} value={c}>{c}</option>)}</select></label>
+    </div>
+    {g && !g.error && <>
+      <p className="field-help">{g.core.device_id}{g.core.hostname ? ` (${g.core.hostname})` : ''} · {g.core.vcode} · {g.core.failing ? 'recorded fail' : 'not a recorded fail'} · {g.notice}</p>
+      <div style={{ overflow: 'auto', border: '1px solid #2c302f', borderRadius: 12 }}>
+        <svg width="100%" viewBox={`0 0 ${SZ} ${SZ}`} role="img" aria-label={`Blast layers for ${deviceId} ${vcode}`} style={{ maxWidth: 720 }}>
+          {[1, 2, 3].map(r => <circle key={r} cx={C} cy={C} r={RING_R[r]} fill="none" stroke="#2c302f" strokeWidth={1} />)}
+          <text x={C + 6} y={C - RING_R[1] - 6} fill="#616d66" fontSize={11}>exposures</text>
+          <text x={C + 6} y={C - RING_R[2] - 6} fill="#616d66" fontSize={11}>subnets</text>
+          <text x={C + 6} y={C - RING_R[3] - 6} fill="#616d66" fontSize={11}>peers</text>
+          {g.links.map((l, i) => { const a = pt(ref(l)); const b = pt(refTo(l)); return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#4c5250" strokeWidth={1.5} strokeDasharray={l.dashed ? '5 4' : undefined} /> })}
+          <g><circle cx={C} cy={C} r={30} fill="#f0f2ef" stroke="#e6ece7" strokeWidth={2} /><text x={C} y={C - 2} textAnchor="middle" fontSize={12} fontWeight={700} fill="#111412">{short(g.core.device_id, 12)}</text><text x={C} y={C + 13} textAnchor="middle" fontSize={11} fill="#111412">{g.core.vcode}</text></g>
+          {g.rings[0].map((n, i) => { const p = pt(`0-${i}`); return <g key={n.id}><circle cx={p.x} cy={p.y} r={20} fill={n.sensitive ? '#e4a59c' : '#292d2c'} stroke="#4c5250" strokeWidth={2} /><text x={p.x} y={p.y + 34} textAnchor="middle" fill="#f0f2ef" fontSize={11}>{short(n.label, 14)}</text></g> })}
+          {g.rings[1].map((n, i) => { const p = pt(`1-${i}`); return <g key={n.id}><circle cx={p.x} cy={p.y} r={20} fill={n.internet ? '#e4a59c' : '#191b1b'} stroke="#4c5250" strokeWidth={2} /><text x={p.x} y={p.y + 34} textAnchor="middle" fill="#b2b8b4" fontSize={10}>{short(n.subnet, 18)}</text></g> })}
+          {g.rings[2].map((n, i) => { const p = pt(`2-${i}`); const f = n.pass_rate == null || n.pass_rate < 0 ? '#616d66' : n.pass_rate >= 80 ? '#a8c9b4' : n.pass_rate >= 50 ? '#d9c596' : '#e4a59c'; return <g key={n.id}><circle cx={p.x} cy={p.y} r={22} fill={f} stroke={n.unresolved ? '#d9c596' : '#e6ece7'} strokeWidth={2} strokeDasharray={n.dashed ? '5 3' : undefined} /><text x={p.x} y={p.y + 36} textAnchor="middle" fill="#f0f2ef" fontSize={11}>{short(n.device_id || n.label, 14)}</text></g> })}
+        </svg>
+      </div>
+      <details className="evidence-disclosure"><summary>Ring detail ({g.rings[0].length + g.rings[1].length + g.rings[2].length} nodes)</summary>
+        {g.rings[0].map(n => <p key={n.id}><strong>L1</strong> <code>{n.label}</code> · {n.sub}{n.rule ? ` · ${n.rule}` : ''}{n.sensitive ? ' · sensitive' : ''}</p>)}
+        {g.rings[1].map(n => <p key={n.id}><strong>L2</strong> <code>{n.subnet}</code>{n.internet ? ' · internet-reachable, peers not enumerable' : ''}</p>)}
+        {g.rings[2].map(n => <p key={n.id}><strong>L3</strong> <code>{n.label}</code> · {n.via}{n.unresolved ? ' · unresolved' : ''}{n.failed_controls && n.failed_controls.length ? ` · fails: ${n.failed_controls.join(', ')}` : ''}</p>)}
+      </details>
+    </>}
+  </section>;
 }

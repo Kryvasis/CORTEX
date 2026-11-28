@@ -71,7 +71,9 @@ public class FortiGateBaselineAdapter {
                 }
                 if (found != null) {
                     for (String tok : new String[]{"ping","https","ssh","http","telnet","snmp","fgfm"}) {
-                        if (ll.contains(tok) && !found.allowaccess.contains(tok)) found.allowaccess.add(tok);
+                        // word-boundary match: "http" must not fire inside "https"
+                        if (java.util.regex.Pattern.compile("(?i)\\b" + tok + "\\b").matcher(ll).find()
+                                && !found.allowaccess.contains(tok)) found.allowaccess.add(tok);
                     }
                     found.evidence.add(evidence);
                 }

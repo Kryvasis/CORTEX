@@ -131,10 +131,11 @@ public class TrinetraTopologyBuilder {
         boolean wantsHttp = Set.of("V-003", "V-071").contains(vc);
         boolean wantsSnmp = Set.of("V-003", "V-057").contains(vc);
         boolean wantsSg = Set.of("V-108").contains(vc);
-        // 1) per-interface allowaccess (FortiOS-authoritative)
+        // 1) per-interface allowaccess: only INSECURE tokens (telnet, plain http).
+        // https/ssh-only interfaces are the hardened pattern and must never be listed.
         for (SecurityBaseline.InterfaceInfo ii : b.interfaces) {
             boolean hit = (wantsTelnet && ii.allowaccess.contains("telnet"))
-                || (wantsHttp && (ii.allowaccess.contains("http"))) || (wantsHttp && ii.allowaccess.contains("https"));
+                || (wantsHttp && ii.allowaccess.contains("http"));
             if (hit) {
                 Map<String, Object> p = new LinkedHashMap<>();
                 p.put("interface", ii.name); p.put("ip", ii.ip);
