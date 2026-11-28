@@ -3,11 +3,14 @@ from unittest.mock import MagicMock, patch
 from urllib.parse import urlsplit
 import socket
 import ssl
+import shutil
 import json
 import uuid
+from pathlib import Path
 
 import pytest
 
+from bridge import app as app_module
 from bridge.app import app, markdown_cells
 from bridge import live_fetcher
 
@@ -143,14 +146,17 @@ def test_manual_review_is_not_a_failure_in_framework_score():
     client = app.test_client()
     session = "review_" + uuid.uuid4().hex[:10]
     assert client.post("/api/session", json={"name": session, "target": "router"}).status_code == 201
-    response = client.post(f"/api/session/{session}/upload-config", json={
-        "device_id": "router", "vendor": "Cisco", "config_content": "hostname router\n! incomplete evidence\n",
-    })
-    assert response.status_code == 200, response.get_json()
-    score = client.get(f"/api/session/{session}/score").get_json()["score"]
-    assert "not framework compliance" in score["score_basis"]
-    frameworks = score["frameworks"].values()
-    assert any(fw["tests_manual_review"] for fw in frameworks)
-    for fw in frameworks:
-        assert sum(fw[k] for k in ("tests_passed", "tests_failed", "tests_manual_review", "tests_errors", "tests_not_tested")) == fw["total_tests_mapped"]
-        assert fw["tests_not_passed"] == fw["total_tests_mapped"] - fw["tests_passed"]
+    try:
+        response = client.post(f"/api/session/{session}/upload-config", json={
+            "device_id": "router", "vendor": "Cisco", "config_content": "hostname router\n! incomplete evidence\n",
+        })
+        assert response.status_code == 200, response.get_json()
+        score = client.get(f"/api/session/{session}/score").get_json()["score"]
+        assert "not framework compliance" in score["score_basis"]
+        frameworks = score["frameworks"].values()
+        assert any(fw["tests_manual_review"] for fw in frameworks)
+        for fw in frameworks:
+            assert sum(fw[k] for k in ("tests_passed", "tests_failed", "tests_manual_review", "tests_errors", "tests_not_tested")) == fw["total_tests_mapped"]
+            assert fw["tests_not_passed"] == fw["total_tests_mapped"] - fw["tests_passed"]
+    finally:
+        shutil.rmtree(Path(app_module.TRINETRA_ROOT) / 'sessions' / session, ignore_errors=True)

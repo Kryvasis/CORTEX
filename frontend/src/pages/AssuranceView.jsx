@@ -8,7 +8,11 @@ const display = value => String(value || '').replaceAll('_', ' ')
 
 export default function AssuranceView({ api, toast }) {
   const [params] = useSearchParams()
-  const [session, setSession] = useState(params.get('session') || '')
+  const requestedSession = params.get('session') || ''
+  const [session, setSession] = useState(requestedSession)
+  const [availableSessions, setAvailableSessions] = useState([])
+  const [sessionsLoaded, setSessionsLoaded] = useState(false)
+  const [sessionNotice, setSessionNotice] = useState('')
   const [capabilities, setCapabilities] = useState(null)
   const [capabilityError, setCapabilityError] = useState('')
   const [receipt, setReceipt] = useState(null)
@@ -32,11 +36,48 @@ export default function AssuranceView({ api, toast }) {
     return () => controller.abort()
   }, [api])
 
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch(`${api}/assurance/sessions`, { signal: controller.signal })
+      .then(async response => {
+        const data = await response.json()
+        if (!response.ok) throw new Error(data.error || 'Saved sessions unavailable')
+        setAvailableSessions(data.sessions || [])
+        setSessionsLoaded(true)
+      })
+      .catch(error => {
+        if (error.name !== 'AbortError') {
+          setSessionsLoaded(true)
+          setSessionNotice('Saved assessment list unavailable. You can still try a session name.')
+        }
+      })
+    return () => controller.abort()
+  }, [api])
+
+  useEffect(() => {
+    if (!sessionsLoaded || !requestedSession) return
+    if (availableSessions.includes(requestedSession)) {
+      setSession(requestedSession)
+    } else {
+      setSession('')
+      setSessionNotice(`The link points to "${requestedSession}", but that assessment is no longer saved.`)
+    }
+  }, [sessionsLoaded, requestedSession, availableSessions])
+
   async function generateReceipt(event) {
     event?.preventDefault()
     const name = session.trim()
     if (!validSession(name)) {
       setReceiptError('Use 1–64 letters, numbers, hyphens or underscores.')
+      sessionRef.current?.focus()
+      return
+    }
+    if (sessionsLoaded && availableSessions.length === 0) {
+      setReceiptError('No saved assessments yet. Upload a config first.')
+      return
+    }
+    if (sessionsLoaded && !availableSessions.includes(name)) {
+      setReceiptError('That assessment is not saved here. Choose a session from the list.')
       sessionRef.current?.focus()
       return
     }
@@ -106,7 +147,20 @@ export default function AssuranceView({ api, toast }) {
     </>}
 
     <div className="assurance-grid">
-      <section className="card" aria-labelledby="receipt-heading"><h2 id="receipt-heading">Generate signed receipt</h2><p>Creates a Merkle root over recorded chain hashes and signs it with the local assessor key.</p><form onSubmit={generateReceipt} className="assurance-form" noValidate><label htmlFor="receipt-session">Assessment session</label><input ref={sessionRef} id="receipt-session" value={session} maxLength={64} onChange={event => setSession(event.target.value)} aria-invalid={!!receiptError} /><button className="btn-primary" disabled={receiptLoading || !session.trim()}>{receiptLoading ? <><Spinner size={14} /> Signing…</> : 'Generate receipt'}</button></form>{receiptError && <p className="field-error" role="alert">{receiptError}</p>}{receipt && <div className="receipt-summary"><span className="badge badge-pass">Ed25519 signed</span><dl><div><dt>Assessment ID</dt><dd><code>{receipt.assessment_id}</code></dd></div><div><dt>Entries</dt><dd>{receipt.entry_count}</dd></div><div><dt>Merkle root</dt><dd><code>{receipt.merkle_root}</code></dd></div></dl><p>{receipt.trust_notice}</p><button type="button" className="btn-secondary" onClick={downloadReceipt}>Download receipt JSON</button></div>}</section>
+      <section className="card" aria-labelledby="receipt-heading">
+        <h2 id="receipt-heading">Generate signed receipt</h2>
+        <p>Creates a Merkle root over recorded chain hashes and signs it with the local assessor key.</p>
+        {sessionsLoaded && availableSessions.length === 0 && <p className="field-help">No saved assessments yet. Upload a config first; a receipt needs recorded evidence. You can still verify a receipt you downloaded earlier.</p>}
+        {sessionNotice && <p className="field-help">{sessionNotice}</p>}
+        <form onSubmit={generateReceipt} className="assurance-form" noValidate>
+          <label htmlFor="receipt-session">Assessment session</label>
+          <input ref={sessionRef} id="receipt-session" list="receipt-sessions" value={session} maxLength={64} onChange={event => setSession(event.target.value)} placeholder={sessionsLoaded && availableSessions.length === 0 ? 'No saved assessments' : 'Choose a saved assessment'} aria-invalid={!!receiptError} />
+          <datalist id="receipt-sessions">{availableSessions.map(savedName => <option key={savedName} value={savedName} />)}</datalist>
+          <button className="btn-primary" disabled={receiptLoading || !session.trim() || (sessionsLoaded && availableSessions.length === 0)}>{receiptLoading ? <><Spinner size={14} /> Signing…</> : 'Generate receipt'}</button>
+        </form>
+        {receiptError && <p className="field-error" role="alert">{receiptError}</p>}
+        {receipt && <div className="receipt-summary"><span className="badge badge-pass">Ed25519 signed</span><dl><div><dt>Assessment ID</dt><dd><code>{receipt.assessment_id}</code></dd></div><div><dt>Entries</dt><dd>{receipt.entry_count}</dd></div><div><dt>Merkle root</dt><dd><code>{receipt.merkle_root}</code></dd></div></dl><p>{receipt.trust_notice}</p><button type="button" className="btn-secondary" onClick={downloadReceipt}>Download receipt JSON</button></div>}
+      </section>
 
       <section className="card" aria-labelledby="verify-heading"><h2 id="verify-heading">Verify receipt</h2><p>Checks the Ed25519 signature and, when the session remains available, compares it with current evidence.</p><form onSubmit={verify}><label htmlFor="receipt-json">Receipt JSON</label><textarea id="receipt-json" rows={10} value={candidate} onChange={event => setCandidate(event.target.value)} placeholder="Paste a Cortex integrity receipt" /><button className="btn-primary" disabled={verifying || !candidate.trim()}>{verifying ? <><Spinner size={14} /> Verifying…</> : 'Verify receipt'}</button></form>{verifyError && <p className="field-error" role="alert">{verifyError}</p>}{verification && <div className={`verification-result ${verification.valid ? 'is-valid' : 'is-invalid'}`} role="status"><strong>{verification.valid ? 'Signature valid' : 'Verification failed'}</strong><p>{verification.detail}</p>{verification.valid && <p>{verification.current_evidence_matches === null ? 'The original session is not available for evidence comparison.' : verification.current_evidence_matches ? 'Current session evidence matches this receipt.' : 'Current session evidence no longer matches this receipt.'}</p>}<small>{verification.external_anchor ? 'Independent anchor recorded.' : 'No independent ledger anchor is recorded.'}</small></div>}</section>
     </div>

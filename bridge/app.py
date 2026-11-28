@@ -3,25 +3,43 @@ import subprocess
 import json
 import os
 import hashlib
+import hmac
 import shlex
 import threading
 import ipaddress
+from functools import wraps
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
-from flask import Flask, request, jsonify, send_from_directory
+from flask import Flask, request, jsonify, send_from_directory, Response
 
 try:
     from bridge import live_fetcher
     from bridge.assurance import build_receipt, capability_report, verify_receipt
     from bridge.request_boundary import install_request_boundary
     from bridge.website import bp as website_bp
+    from bridge.sbc_api import sbc_bp
+    from bridge.assistant_api import assistant_bp
+    from bridge.evidence_graph import (
+        build_graph as build_evidence_graph,
+        export_graph as export_evidence_graph,
+        persist_receipt,
+        write_graph as write_evidence_graph,
+    )
     from bridge.config_validation import is_web_document, HTML_ERROR, CONFIG_SANITY_ERROR, is_plausible_config, looks_like_html
 except ImportError:
     import live_fetcher
     from assurance import build_receipt, capability_report, verify_receipt
     from request_boundary import install_request_boundary
     from website import bp as website_bp
+    from sbc_api import sbc_bp
+    from assistant_api import assistant_bp
+    from evidence_graph import (
+        build_graph as build_evidence_graph,
+        export_graph as export_evidence_graph,
+        persist_receipt,
+        write_graph as write_evidence_graph,
+    )
     from config_validation import is_web_document, HTML_ERROR, CONFIG_SANITY_ERROR, is_plausible_config, looks_like_html
 
 try:
@@ -33,6 +51,9 @@ try:
         SUBPROCESS_TIMEOUT,
         FLASK_SECRET,
         MAX_REQUEST_BYTES,
+        TRAINING_REVIEWER_TOKENS_FILE,
+        MAX_CONCURRENT_EXPENSIVE_OPS,
+        EXPENSIVE_OP_RETRY_AFTER_SECONDS,
     )
 except ImportError:
     from config import (
@@ -43,18 +64,28 @@ except ImportError:
         SUBPROCESS_TIMEOUT,
         FLASK_SECRET,
         MAX_REQUEST_BYTES,
+        TRAINING_REVIEWER_TOKENS_FILE,
+        MAX_CONCURRENT_EXPENSIVE_OPS,
+        EXPENSIVE_OP_RETRY_AFTER_SECONDS,
     )
 
 app = Flask(__name__)
 app.secret_key = FLASK_SECRET
 app.config["MAX_CONTENT_LENGTH"] = MAX_REQUEST_BYTES
 app.register_blueprint(website_bp)
+# Optional SBC routes stay registered but return 404 until TRINETRA_SBC_ENABLED is
+# true, so make start is unchanged for every existing workflow.
+app.register_blueprint(sbc_bp)
+# Advisory chat routes are always registered; they fail closed (503) when the
+# local OpenCode service or the named cortex-guide agent is unavailable.
+app.register_blueprint(assistant_bp)
 install_request_boundary(app)
 
 # Atomic replace protects readers from partial JSON, while this lock also
 # prevents concurrent requests in one bridge process from losing an entry.
 TRAINING_MAP_LOCK = threading.Lock()
 ACTIVITY_LOCK = threading.Lock()
+EXPENSIVE_OP_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT_EXPENSIVE_OPS)
 
 TRAINABLE_BASELINE_FIELDS = {
     "management_plane.ssh_enabled",
@@ -275,6 +306,26 @@ def validate_session(name: str):
         return False
     return True
 
+
+def saved_session_names(root, require_receipt=False):
+    """List active saved session folders without following symlinks."""
+    sessions_root = Path(root) / "sessions"
+    names = []
+    if not sessions_root.is_dir():
+        return names
+    for folder in sessions_root.iterdir():
+        if (not folder.is_dir() or folder.is_symlink()
+                or not validate_session(folder.name)
+                or (folder / ".cortex-archived").is_file()):
+            continue
+        if not (folder / f"{folder.name}.json").is_file():
+            continue
+        if require_receipt and not (folder / f"brain_state_{folder.name}.json").is_file():
+            continue
+        names.append(folder.name)
+    return sorted(names)
+
+
 def validate_test_id(tid: str):
     if not isinstance(tid, str) or not TEST_ID_RE.match(tid) or contains_injection(tid):
         return False
@@ -367,6 +418,75 @@ def error_response(message, status=400, details=None):
     return jsonify(body), status
 
 
+def opaque_pdf_error(status=500):
+    """Return a generic PDF failure; helper output may contain host paths."""
+    return error_response("PDF export is unavailable. Check the session status and retry.", status)
+
+
+def freeze_pdf_snapshot(session, scope, framework_filter, status_data, report_markdown,
+                        generated_at, subject=None):
+    """Persist a canonical, hash-addressed snapshot of the exported assessment."""
+    payload = {
+        "schema": "cortex.pdf-snapshot.v1",
+        "session": session,
+        "scope": scope,
+        "subject": subject or {"kind": "session"},
+        "framework_filter": sorted(str(value) for value in (framework_filter or [])),
+        "generated_at": generated_at,
+        "status": status_data if isinstance(status_data, dict) else {},
+        "report_sha256": hashlib.sha256(report_markdown.encode("utf-8")).hexdigest(),
+    }
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    digest = hashlib.sha256(canonical).hexdigest()
+    payload["snapshot_id"] = digest[:20]
+    payload["snapshot_sha256"] = digest
+    directory = Path(TRINETRA_ROOT) / ".cortex" / "report-snapshots"
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / f"{digest[:20]}.json"
+    temporary = directory / f"{digest[:20]}.json.tmp"
+    temporary.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(temporary, target)
+    return payload
+
+
+def guard_expensive_operation(view):
+    """Single-process, non-blocking guard for Java/network-heavy requests."""
+    @wraps(view)
+    def guarded(*args, **kwargs):
+        if not EXPENSIVE_OP_SLOTS.acquire(blocking=False):
+            response, status = error_response(
+                "Cortex is busy with another assessment or export. Retry shortly.", 429
+            )
+            response.headers["Retry-After"] = str(EXPENSIVE_OP_RETRY_AFTER_SECONDS)
+            return response, status
+        try:
+            return view(*args, **kwargs)
+        finally:
+            EXPENSIVE_OP_SLOTS.release()
+    return guarded
+
+
+def authenticated_reviewer():
+    """Return (reviewer, error). Body-only mode remains when no token file is set."""
+    token_file = str(TRAINING_REVIEWER_TOKENS_FILE or "").strip()
+    if not token_file:
+        body = request.get_json(silent=True)
+        return str(body.get("reviewer") if isinstance(body, dict) else "").strip(), None
+    claimed = str(request.headers.get("X-Cortex-Reviewer") or "").strip()
+    token = str(request.headers.get("X-Cortex-Reviewer-Token") or "")
+    try:
+        tokens = json.loads(Path(token_file).read_text(encoding="utf-8"))
+    except (OSError, ValueError, json.JSONDecodeError):
+        return None, error_response("reviewer token store is unavailable", 503)
+    if not isinstance(tokens, dict) or not claimed or claimed not in tokens:
+        return None, error_response("an authenticated reviewer is required", 401)
+    expected = str(tokens[claimed])
+    if (not expected or not token or len(claimed) > 80 or contains_injection(claimed)
+            or not hmac.compare_digest(token, expected)):
+        return None, error_response("an authenticated reviewer is required", 401)
+    return claimed, None
+
+
 def markdown_cells(line):
     """Preserve empty metadata columns and escaped pipes in evidence tables."""
     return [cell.strip().replace("\\|", "|") for cell in re.split(r"(?<!\\)\|", line.strip().removeprefix("|").removesuffix("|"))]
@@ -387,6 +507,24 @@ def assurance_capabilities():
         return error_response(f"capability registry unavailable: {exc}", 500)
 
 
+@app.route("/api/sessions", methods=["GET"])
+def list_saved_sessions():
+    """List saved assessments so stale links can be cleared without 404 requests."""
+    try:
+        return jsonify({"sessions": saved_session_names(TRINETRA_ROOT)}), 200
+    except OSError:
+        return error_response("saved assessment list unavailable", 500)
+
+
+@app.route("/api/assurance/sessions", methods=["GET"])
+def assurance_sessions():
+    """List only saved sessions that can currently produce an integrity receipt."""
+    try:
+        return jsonify({"sessions": saved_session_names(TRINETRA_ROOT, require_receipt=True)}), 200
+    except OSError:
+        return error_response("saved assessment list unavailable", 500)
+
+
 @app.route("/api/session/<name>/integrity-receipt", methods=["GET"])
 def integrity_receipt(name):
     if not validate_session(name):
@@ -403,9 +541,44 @@ def integrity_receipt(name):
             return error_response("assessment chain is not intact; receipt was not generated", 409, {"chain": status.get("chain")})
         with open(brain_path, "r", encoding="utf-8") as handle:
             brain = json.load(handle)
-        return jsonify({"receipt": build_receipt(TRINETRA_ROOT, name, brain, chain_verified=True)}), 200
+        receipt = build_receipt(TRINETRA_ROOT, name, brain, chain_verified=True)
+        persist_receipt(TRINETRA_ROOT, name, receipt)
+        return jsonify({"receipt": receipt}), 200
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         return error_response(f"assessment evidence could not be signed: {exc}", 500)
+
+
+@app.route("/api/session/<name>/evidence-graph", methods=["GET"])
+@guard_expensive_operation
+def session_evidence_graph(name):
+    if not validate_session(name):
+        return error_response(f"invalid session name: {name!r}", 400)
+    session_file = Path(TRINETRA_ROOT) / "sessions" / name / f"{name}.json"
+    if session_file.is_symlink() or not session_file.is_file():
+        return error_response(f"session not found: {name}", 404)
+    export_format = (request.args.get("format") or "json").strip().lower()
+    if export_format not in {"json", "mermaid", "dot"}:
+        return error_response("format must be json, mermaid or dot", 400)
+
+    try:
+        rc, status_output, _status_error = run_java_helper("TrinetraBridgeHelper", ["status", name])
+        if rc != 0:
+            return error_response("evidence graph is unavailable", 500)
+        status = json.loads(status_output)
+        if not isinstance(status, dict):
+            raise ValueError("invalid session status")
+        graph = build_evidence_graph(TRINETRA_ROOT, name, status=status)
+        write_evidence_graph(TRINETRA_ROOT, name, graph)
+        body = export_evidence_graph(graph, export_format)
+    except (OSError, ValueError, json.JSONDecodeError):
+        return error_response("evidence graph is unavailable", 500)
+
+    if isinstance(body, str):
+        response = Response(body, mimetype="text/plain; charset=utf-8")
+    else:
+        response = jsonify(body)
+    response.headers["X-Cortex-Graph-Sha256"] = graph["graph_sha256"]
+    return response, 200
 
 
 @app.route("/api/assurance/verify-receipt", methods=["POST"])
@@ -536,6 +709,7 @@ def create_session():
 
 # ── POST /api/session/<name>/run — run tests ──
 @app.route("/api/session/<name>/run", methods=["POST"])
+@guard_expensive_operation
 def run_tests(name):
     if not validate_session(name):
         return error_response(f"invalid session name: {name!r}", 400)
@@ -709,6 +883,7 @@ def compliance_score(name):
 
 # ── GET /api/session/<name>/report — compliance-report ──
 @app.route("/api/session/<name>/report", methods=["GET"])
+@guard_expensive_operation
 def compliance_report(name):
     if not validate_session(name):
         return error_response(f"invalid session name: {name!r}", 400)
@@ -814,6 +989,7 @@ def audit_report(name):
 
 # ── POST /api/session/<name>/upload-config — config-file ingestion (PS26155) ──
 @app.route("/api/session/<name>/upload-config", methods=["POST"])
+@guard_expensive_operation
 def upload_config(name):
     if not validate_session(name):
         return error_response(f"invalid session name: {name!r}", 400)
@@ -965,6 +1141,7 @@ def upload_config(name):
 
 # ── POST /api/session/<name>/fetch-config — transient network collection ──
 @app.route("/api/session/<name>/fetch-config", methods=["POST"])
+@guard_expensive_operation
 def fetch_config(name):
     if not validate_session(name):
         return error_response("invalid session name", 400)
@@ -1635,9 +1812,11 @@ def review_training_rule(rule_id):
         return error_response("invalid rule identifier", 400)
     data = request.get_json(silent=True) or {}
     action = str(data.get("action") or "").strip().lower()
-    reviewer = str(data.get("reviewer") or "").strip()
     if action not in ("approve", "deprecate"):
         return error_response("action must be approve or deprecate", 400)
+    reviewer, reviewer_error = authenticated_reviewer()
+    if reviewer_error:
+        return reviewer_error
     if not reviewer or len(reviewer) > 80 or contains_injection(reviewer):
         return error_response("reviewer must be 1–80 safe characters", 400)
     map_path = Path(TRINETRA_ROOT) / "config" / "vendor_training_map.json"
@@ -1667,6 +1846,9 @@ def review_training_rule(rule_id):
             now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
             target["status"] = "active" if action == "approve" else "deprecated"
             target["reviewer"] = reviewer
+            target["reviewer_identity_source"] = (
+                "hmac_token_v1" if str(TRAINING_REVIEWER_TOKENS_FILE or "").strip() else "body_self_asserted"
+            )
             target["reviewed_at"] = now
             target["version"] = int(target.get("version") or 1) + 1
             history = target.get("history") if isinstance(target.get("history"), list) else []
@@ -1900,6 +2082,7 @@ def vendor_discovery_learn():
 
 # ── GET /api/session/<name>/audit-report/pdf — PDF export ──
 @app.route("/api/session/<name>/audit-report/pdf", methods=["GET"])
+@guard_expensive_operation
 def audit_report_pdf(name):
     if not validate_session(name):
         return error_response(f"invalid session name: {name!r}", 400)
@@ -1910,10 +2093,8 @@ def audit_report_pdf(name):
         tr_args += ["--frameworks", ",".join(fw_filter)]
     rc, out, err = run_trinetra(tr_args, timeout=120)
     if rc != 0:
-        msg = (err.strip() or out.strip()) or "audit-report failed"
-        if "not found" in msg.lower() or "no readable" in msg.lower():
-            return error_response(msg, 404, {"stdout": out, "stderr": err})
-        return error_response(msg, 500, {"stdout": out, "stderr": err})
+        status = 404 if any(term in (err.strip() or out.strip()).lower() for term in ("not found", "no readable")) else 500
+        return opaque_pdf_error(status)
     # Parse combined_path from output
     combined_path = None
     for line in (out + "\n" + err).splitlines():
@@ -1921,7 +2102,7 @@ def audit_report_pdf(name):
             combined_path = line.strip().split("Combined report:")[-1].strip()
             break
     if not combined_path or not os.path.exists(combined_path):
-        return error_response("combined report not found after generation", 500, {"stdout": out, "stderr": err})
+        return opaque_pdf_error(500)
 
     # Generate PDF via ReportLab (Python) — chosen over Java PDF lib to keep Java core unchanged
     # and to keep PDF export as a bridge-layer concern (no new Java deps). ReportLab is lightweight,
@@ -1945,9 +2126,13 @@ def audit_report_pdf(name):
             except:
                 pass
 
-        # Read combined markdown
+        # Read combined markdown and freeze exactly what this export represents.
         with open(combined_path, "r") as f:
             md_content = f.read()
+        generated_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        snapshot = freeze_pdf_snapshot(
+            name, "session-audit-report", fw_filter, status_data, md_content, generated_at
+        )
 
         # Build PDF in memory — landscape for 9-col evidence table (Device+Serial+Hardware+OS+Test+Verdict+Severity+Timestamp)
         buffer = io.BytesIO()
@@ -1973,7 +2158,9 @@ def audit_report_pdf(name):
         meta_data = [
             ["Session", name],
             ["Target", sess_target],
-            ["Generated", __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat().replace("+00:00", "Z")],
+            ["Generated", generated_at],
+            ["Snapshot ID", snapshot["snapshot_id"]],
+            ["Snapshot SHA-256", snapshot["snapshot_sha256"]],
             ["Chain Status", chain_info.get("detail", "unknown") if isinstance(chain_info, dict) else str(chain_info)],
             ["Ingestion", "Config-file upload (primary) — see device table for per-device method"],
         ]
@@ -2222,19 +2409,20 @@ def audit_report_pdf(name):
             mimetype="application/pdf",
             headers={
                 "Content-Disposition": f"attachment; filename=audit_report_{name}.pdf",
-                "Content-Length": str(len(pdf_bytes))
+                "Content-Length": str(len(pdf_bytes)),
+                "X-Cortex-Snapshot-Id": snapshot["snapshot_id"],
+                "X-Cortex-Snapshot-Sha256": snapshot["snapshot_sha256"],
             }
         )
-    except ImportError as e:
-        return error_response(f"PDF generation requires reportlab: {e}", 500)
-    except Exception as e:
-        import traceback
-        return error_response(f"PDF generation failed: {e}", 500, {"trace": traceback.format_exc()})
+    except Exception:
+        app.logger.exception("Session PDF generation failed for %s", name)
+        return opaque_pdf_error(500)
 
 # ── GET /api/session/<name>/devices/<device_id>/pdf — Per-device PDF (PS single PDF per device) ──
 @app.route("/api/session/<name>/devices/<device_id>/pdf", methods=["GET"])
 @app.route("/api/session/<name>/devices/<device_id>/audit-report/pdf", methods=["GET"])
 @app.route("/api/session/<name>/audit-report/device/<device_id>/pdf", methods=["GET"])
+@guard_expensive_operation
 def device_audit_pdf(name, device_id):
     if not validate_session(name) or not validate_device(device_id):
         return error_response("invalid session or device identifier", 400)
@@ -2242,15 +2430,13 @@ def device_audit_pdf(name, device_id):
     fw_arg = ",".join(fw_filter) if fw_filter else "_"
     rc, out, err = run_java_helper("TrinetraBridgeHelper", ["device-audit-report", name, device_id, fw_arg], timeout=120)
     if rc != 0:
-        msg = (err.strip() or out.strip()) or "device report failed"
-        if "not found" in msg.lower():
-            return error_response(msg, 404, {"stdout": out, "stderr": err})
-        return error_response(msg, 500, {"stdout": out, "stderr": err})
+        status = 404 if "not found" in (err.strip() or out.strip()).lower() else 500
+        return opaque_pdf_error(status)
     try:
         data = json.loads(out.strip())
         device_path = data.get("device_path") or data.get("combined_path")
         if not device_path or not os.path.exists(device_path):
-            return error_response("device report not found after generation", 500, {"stdout": out, "stderr": err})
+            return opaque_pdf_error(500)
         with open(device_path, "r") as f:
             md_content = f.read()
         rc2, out2, _ = run_java_helper("TrinetraBridgeHelper", ["status", name])
@@ -2258,6 +2444,11 @@ def device_audit_pdf(name, device_id):
         if rc2 == 0:
             try: status_data = json.loads(out2.strip())
             except: pass
+        generated_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        snapshot = freeze_pdf_snapshot(
+            name, "device-audit-report", fw_filter, status_data, md_content, generated_at,
+            {"kind": "device", "device_id": device_id},
+        )
         # Reuse PDF logic but title is device-specific
         from reportlab.lib.pagesizes import letter, landscape
         from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
@@ -2284,7 +2475,9 @@ def device_audit_pdf(name, device_id):
             ["Serial", str(det.get("serial_number", ""))],
             ["Hardware", str(det.get("hardware_model", ""))],
             ["OS Version", str(det.get("os_version", ""))],
-            ["Generated", __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat().replace("+00:00","Z")],
+            ["Generated", generated_at],
+            ["Snapshot ID", snapshot["snapshot_id"]],
+            ["Snapshot SHA-256", snapshot["snapshot_sha256"]],
             ["Chain", (status_data.get("chain", {}).get("detail", "unknown") if isinstance(status_data.get("chain"), dict) else "unknown")],
         ]
         t = Table(meta, colWidths=[2*__import__("reportlab.lib.units").lib.units.inch, 8*__import__("reportlab.lib.units").lib.units.inch])
@@ -2345,19 +2538,29 @@ def device_audit_pdf(name, device_id):
         doc.build(story)
         pdf_bytes=buffer.getvalue(); buffer.close()
         from flask import Response
-        return Response(pdf_bytes, mimetype="application/pdf", headers={"Content-Disposition": f"attachment; filename=audit_report_{device_id}_{name}.pdf", "Content-Length": str(len(pdf_bytes))})
-    except Exception as e:
-        import traceback
-        return error_response(f"Device PDF generation failed: {e}", 500, {"trace": traceback.format_exc()})
+        return Response(pdf_bytes, mimetype="application/pdf", headers={
+            "Content-Disposition": f"attachment; filename=audit_report_{device_id}_{name}.pdf",
+            "Content-Length": str(len(pdf_bytes)),
+            "X-Cortex-Snapshot-Id": snapshot["snapshot_id"],
+            "X-Cortex-Snapshot-Sha256": snapshot["snapshot_sha256"],
+        })
+    except Exception:
+        app.logger.exception("Device PDF generation failed for %s/%s", name, device_id)
+        return opaque_pdf_error(500)
 
-# ── Minimal upload GUI (plain HTML/JS via Flask) ──
+# ── React workspace with a sanitized plain-HTML recovery path ──
 @app.route("/", methods=["GET"])
-@app.route("/ui", methods=["GET"])
 @app.route("/upload", methods=["GET"])
 def upload_gui():
     frontend_dist = Path(TRINETRA_ROOT) / "frontend" / "dist"
     if (frontend_dist / "index.html").is_file():
         return send_from_directory(frontend_dist, "index.html")
+    return fallback_ui()
+
+
+@app.route("/ui", methods=["GET"])
+def fallback_ui():
+    """Always serve the minimal UI so a failed SPA load still has a recovery path."""
     html = """
 <!doctype html>
 <html lang="en">

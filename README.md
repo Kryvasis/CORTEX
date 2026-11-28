@@ -43,6 +43,20 @@ TRINETRA_BRIDGE_PORT=5001 make start
 7. Compare successive device observations, export reports, and generate a signed integrity receipt after chain verification.
 8. Open Assurance to inspect executable coverage, vendor depth, accuracy status, and trust boundaries.
 
+## Optional Debian-based SBC workflow
+
+Set `TRINETRA_SBC_ENABLED=true` only for a loopback deployment with an enrolled Debian-based SBC and host relay. With the flag unset or false, `make start` and every existing route behave exactly as before.
+
+When enabled, the SBC handles only discovery and selection hand-off: it displays a six-digit pairing code, asks for a 300-second expiring consent, walks one allowlisted local root or one commit-pinned GitHub repository subdirectory, and emits a compact candidate manifest with redacted `PF-001`–`PF-010` flags. The operator confirms which files to transfer on the SBC. The host relay dials the SBC over pinned client-certificate mTLS, stages only selected files in a `0600` inbox, and calls Flask `/api/sbc/*` from `127.0.0.1`; SBC code never calls `/api/*` directly.
+
+Every selected file then enters the unchanged `TrinetraBridgeHelper ingest-config` path with provenance `sbc_device`. Java remains authoritative for verdicts and scores. The derived evidence graph is a read-only view with `X-Cortex-Graph-Sha256`, and the existing receipt still commits only to recorded Java chain hashes. Cortex Guide is a deny-all, read-only OpenCode agent that explains a sanitized digest and cannot change evidence, consent, selection or scores.
+
+The workspace route `/sbc-device` publishes this boundary as **“SBC proposes. Human selects. Java decides.”** It shows only recorded scan state and redacted candidate metadata; it does not pair, authorize, revoke, select or ingest. There are no local-storage drafts, invented telemetry or hidden background scans.
+
+Optional private GitHub access uses `CORTEX_SBC_GITHUB_TOKEN` or `SBC_GITHUB_TOKEN` in the relay/SBC environment only. Request fields named `token`, `credential`, `password` or `secret` are rejected. Clones are shallow and commit-pinned with hooks, submodules, redirects, extra protocols and credential helpers disabled.
+
+Cortex Guide uses the loopback-only `CORTEX_OPENCODE_URL` (default `http://127.0.0.1:4096`), a 30-second timeout and optional server-side `CORTEX_OPENCODE_TOKEN`. No OpenCode token is sent to the browser. If OpenCode is unavailable, chat fails closed with `503` while assessment, graph and receipt functions remain available. See [docs/SBC-DEVICE-INTEGRATION.md](docs/SBC-DEVICE-INTEGRATION.md) for the full contract.
+
 ## Architecture
 
 ```text
@@ -73,6 +87,11 @@ Key locations:
 | Compliance mappings | `config/compliance_manifest.json` |
 | Governed recognition rules | `config/vendor_training_map.json` |
 | Live probe scripts | `stat_scripts/` |
+| Optional SBC agent | `sbc_agent/` |
+| SBC relay, protocol and loopback API | `bridge/sbc_relay.py`, `bridge/sbc_protocol.py`, `bridge/sbc_api.py` |
+| Derived evidence graph | `bridge/evidence_graph.py` |
+| Advisory chat proxy and agent | `bridge/assistant_api.py`, `.opencode/agents/cortex-guide.md` |
+| SBC workspace and guide drawer | `frontend/src/pages/SbcDeviceView.jsx`, `frontend/src/components/GuideChat.jsx` |
 | Accuracy contract | `validation/README.md` |
 | Trust model | `SECURITY-CLAIMS.md` |
 
@@ -88,6 +107,8 @@ Cortex uses a per-session hash chain to detect changed recorded evidence. After 
 
 This proves integrity only inside the stated local assessor trust boundary. It is not an independently operated blockchain transaction. A privileged host administrator can control local files and keys. Cortex therefore does not use the words “immutable,” “blockchain verified,” or “tamper-proof” for the current implementation.
 
+`tools/verify_receipt.py` is a detached CLI verifier: it checks schema, Ed25519 signature, strict base64 key encoding, an optional pinned public key, and — when given the brain-state file — Merkle root, entry count, chain tip and Java-style hash-chain parity. It emits machine-readable JSON and distinct exit codes. Optional pinning improves trust in the assessor key; it is still not a ledger anchor.
+
 The application also:
 
 - rejects unsafe session/device identifiers and common command-injection characters;
@@ -97,9 +118,11 @@ The application also:
 - keeps request-scoped credentials out of stored sessions and reports;
 - redacts credential-like evidence before serialization;
 - omits filesystem paths and executable locations from the health response;
-- stores signing material under `.cortex/`, outside version control.
+- stores signing material under `.cortex/`, outside version control;
+- persists a canonical hash-addressed snapshot for each PDF export, exposes its ID and SHA-256 in the PDF and response headers, and keeps helper errors out of API responses;
+- returns a retryable `429` when a Java/network-heavy bridge operation is already running in the same process.
 
-Before shared or public deployment, add authenticated identity, RBAC, tenant isolation, encrypted evidence storage, managed signing keys, rate limiting, job isolation, retention/erasure controls, backups, and an independently operated anchor if the use case requires one. See [SECURITY-CLAIMS.md](SECURITY-CLAIMS.md).
+Before shared or public deployment, add full authenticated identity, RBAC, tenant isolation, encrypted evidence storage, managed signing keys, distributed rate limiting, hard job isolation, retention/erasure controls, backups, and an independently operated anchor if the use case requires one. See [SECURITY-CLAIMS.md](SECURITY-CLAIMS.md).
 
 ## Capability and accuracy disclosure
 
@@ -115,15 +138,19 @@ python3 tools/measure_accuracy.py /path/to/reviewed-observations.jsonl
 
 The tool refuses fewer than 20 observations and single-vendor datasets. Its output is scoped to the corpus SHA-256 and reports exact-verdict accuracy, precision, recall, false-positive rate, and false-negative rate. A judging claim should use a much larger independently labelled corpus covering at least three vendors, multiple OS versions, contradictory and negated commands, partial evidence, unsupported syntax, and secret-bearing lines.
 
+A separate 21-case synthetic regression corpus is included at `validation/synthetic-regression-observations.jsonl`. Run `python3 tools/check_synthetic_regression.py` for a fixture-hash-checked consistency report. It writes `cortex.synthetic-regression-result.v1`, never `validation/results.json`, and is explicitly described in [SYNTHETIC-REGRESSION-NOTICE.md](validation/SYNTHETIC-REGRESSION-NOTICE.md). It does not measure security accuracy.
+
 ## Governed training lifecycle
 
 The Training page creates `draft` rules with an author, source reference, confidence, normalized baseline field, control ID, context/OS constraints, positive and negative regression examples, priority, timestamp, version, and history. Drafts are ignored by the Java parser and ML retraining. Activation requires a different reviewer and passing regression examples; self-approval is rejected. Review updates are written atomically and active rules remain backward-compatible with legacy entries.
 
-This is a governance baseline, not a complete production control plane. Production activation should additionally run fixture/regression gates, reject semantic pattern conflicts, sign approved rule packs, and use authenticated reviewer identities.
+A deployment may set `TRINETRA_REVIEWER_TOKENS_FILE` to a 0600 JSON file mapping reviewer names to opaque tokens and send `X-Cortex-Reviewer` / `X-Cortex-Reviewer-Token` on activation. The bridge verifies the token with `hmac.compare_digest`, uses the authenticated name for self-approval checks and history, and never stores the token. Without that file the documented local body-only flow remains unchanged. This is proof-of-possession for one workflow, not a user directory, SSO or RBAC.
+
+This is a governance baseline, not a complete production control plane. Production activation should additionally sign approved rule packs, reject semantic pattern conflicts and use full authenticated identities.
 
 ## Assessment history and reports
 
-Sessions retain per-device evidence and expose before/after comparison of complete assessment snapshots. Every upload receives an assessment ID and config SHA-256; explicit evidence reasons are included in hash-chained normalized records and an immutable JSON snapshot under session artifacts. Reports are generated from recorded evidence, not from a fresh target scan. Per-device and session PDFs include device metadata, finding class, mapped controls, provenance, and review-required remediation guidance.
+Sessions retain per-device evidence and expose before/after comparison of complete assessment snapshots. Every upload receives an assessment ID and config SHA-256; explicit evidence reasons are included in hash-chained normalized records and a versioned JSON snapshot under session artifacts. Reports are generated from recorded evidence, not from a fresh target scan. Per-device and session PDFs include device metadata, finding class, mapped controls, provenance, and review-required remediation guidance.
 
 Synthetic hardened, insecure, and incomplete fixtures for Cisco, Juniper, and FortiOS live in `demo/security-test-pack/`. Run `make test-java` for their semantic regression checks. To measure a running local service under a repeatable 25-upload workload, run `python3 tools/benchmark_bulk_ingest.py`; its output is a local engineering measurement, not a production capacity claim.
 
@@ -136,6 +163,11 @@ Run the full local suites:
 ```bash
 make test
 python3 -m pytest bridge/tests -q
+
+# Optional SBC and advisory-assistant suites
+python3 -m pytest sbc_agent/tests bridge/tests/test_sbc_api.py \
+  bridge/tests/test_sbc_protocol.py bridge/tests/test_sbc_relay.py \
+  bridge/tests/test_evidence_graph.py bridge/tests/test_assistant_api.py -q
 
 cd frontend
 npm ci
@@ -172,6 +204,13 @@ make doctor
 | GET | `/api/session/<name>/integrity-receipt` | Generate locally signed receipt after chain verification |
 | POST | `/api/assurance/verify-receipt` | Verify receipt signature and available local evidence |
 | GET | `/api/assurance/capabilities` | Publish implementation/validation boundaries |
+| GET | `/api/sbc/status` | Published SBC scan state for the read-only workspace view |
+| POST | `/api/sbc/pair` | Relay-only pairing; use only from the host relay |
+| POST | `/api/sbc/candidates`, `/api/sbc/select`, `/api/sbc/ingest` | Relay-only candidate, selection and per-file ingest hand-off |
+| GET | `/api/session/<name>/evidence-graph?format=json\|mermaid\|dot` | Derived read-only graph view with `X-Cortex-Graph-Sha256` |
+| GET | `/api/assistant/health` | Check loopback OpenCode service and named agent |
+| POST | `/api/assistant/session` | Create an advisory chat session for one assessment |
+| POST, GET | `/api/assistant/message` | Queue a question and read sanitized assistant text |
 
 ## Demonstration
 
@@ -181,19 +220,20 @@ Use [DEMO_SCRIPT.md](DEMO_SCRIPT.md) for the judge-facing flow. The strongest fo
 2. Open one explainable confirmed risk and its source evidence.
 3. Save an unknown command as a draft, show self-approval rejection, then activate it with a second reviewer.
 4. Upload a corrected device version and show posture comparison.
-5. Generate and verify an integrity receipt.
-6. Modify the receipt and show verification fail.
-7. Close on Assurance, clearly separating implemented coverage from unmeasured accuracy and external anchoring.
+5. Generate and verify an integrity receipt in the UI, then run `tools/verify_receipt.py` outside the app.
+6. Modify the receipt and show both UI and CLI verification fail.
+7. Close on Assurance, clearly separating implemented coverage, synthetic regression consistency and unmeasured accuracy.
 
 ## Current limitations
 
 - No independently labelled production accuracy result is included.
 - Vendor semantic depth is uneven and production validation remains outstanding.
-- No external ledger anchor is configured.
-- Local mode has no multi-user authentication, RBAC or tenant isolation.
+- No external ledger anchor is configured; the detached verifier is not an anchor.
+- Local mode has no multi-user authentication, RBAC or tenant isolation. Optional HMAC reviewer tokens protect only training-rule activation.
 - Evidence encryption at rest and managed key storage are not implemented.
+- The in-process busy guard is not a distributed rate limiter; hard job isolation is future work.
 - Rule activation does not yet execute a signed fixture gate.
 - PDF-byte signatures and QR verification are not implemented.
-- Hardware-lab and large-fleet performance results are not included.
+- Hardware-lab and large-fleet performance results are not included; the Debian SBC workflow is verified with fixtures and a loopback browser check, not on physical hardware here.
 
 These are submission boundaries, not hidden claims. The next credibility milestone is an independently reviewed multi-vendor corpus plus an external verifier operated outside the Cortex host.

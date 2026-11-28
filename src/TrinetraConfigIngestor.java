@@ -251,7 +251,14 @@ public class TrinetraConfigIngestor {
         String assessmentId = "asm-" + UUID.randomUUID();
         String assessmentStartedAt = TrinetraCommon.nowIso();
         String configSha256 = TrinetraSession.sha256Hex(configContent == null ? "" : configContent);
-        String methodTag = "live_fetch".equals(ingestionMethod) ? "live_fetch" : "config_upload";
+        String methodTag;
+        if ("sbc_device".equals(ingestionMethod)) {
+            methodTag = "sbc_device";
+        } else if ("live_fetch".equals(ingestionMethod)) {
+            methodTag = "live_fetch";
+        } else {
+            methodTag = "config_upload";
+        }
         String vendor = vendorHint;
         if (vendor == null || vendor.isBlank() || vendor.equalsIgnoreCase("auto")) {
             vendor = autoDetectVendor(configContent);

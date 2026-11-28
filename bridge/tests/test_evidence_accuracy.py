@@ -1,5 +1,6 @@
 import importlib
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,10 @@ def evidence_client():
     name = 'accuracy_' + uuid.uuid4().hex[:10]
     client = bridge.app.test_client()
     assert client.post('/api/session', json={'name': name, 'target': 'offline'}).status_code == 201
-    return client, name
+    try:
+        yield client, name
+    finally:
+        shutil.rmtree(Path(bridge.TRINETRA_ROOT) / 'sessions' / name, ignore_errors=True)
 
 
 def upload(client, name, content, device='router', vendor='Cisco'):
@@ -74,10 +78,45 @@ def test_negation_comments_banners_and_absence_are_not_passes(evidence_client):
 
 def test_unsupported_vendor_and_removed_device(evidence_client):
     client, name = evidence_client
-    score = upload(client, name, 'set system services telnet\n', vendor='Juniper')
+    score = upload(client, name, 'set system services telnet\n', vendor='PAN-OS')
     assert score['configuration_reviews'][0]['parser'] == 'unsupported'
     assert client.delete(f'/api/session/{name}/devices/router').status_code == 200
     assert client.get(f'/api/session/{name}/score').get_json()['score']['configuration_reviews'] == []
+
+
+def test_juniper_observations_are_bounded_information(evidence_client):
+    client, name = evidence_client
+    fixture = Path(bridge.TRINETRA_ROOT) / 'demo' / 'security-test-pack' / 'juniper-insecure.txt'
+    score = upload(client, name, fixture.read_text(), device='juniper-01', vendor='Juniper')
+    review = score['configuration_reviews'][0]
+    assert review['parser'] == 'junos-text-observations-v1'
+    rows = {row['id']: row['line_numbers'] for row in review['observations']}
+    assert rows['CFG-JUNI-SSH1'] == [4]
+    assert rows['CFG-JUNI-TELNET'] == [5]
+    assert rows['CFG-JUNI-HTTP'] == []
+    assert rows['CFG-JUNI-SNMP'] == [7, 8]
+    state_path = Path(bridge.TRINETRA_ROOT) / 'sessions' / name / f'brain_state_{name}.json'
+    state = json.loads(state_path.read_text())
+    verdicts = {row['test_id']: row['normalized_result'] for row in state['normalized_results']}
+    assert verdicts['V-006'] == 'fail'
+    assert verdicts['V-057'] == 'fail'
+    # This fixture includes a syslog directive, so logging evidence is observed.
+    assert verdicts['V-058'] == 'pass'
+
+
+def test_fortios_observations_are_scoped_information(evidence_client):
+    client, name = evidence_client
+    fixture = Path(bridge.TRINETRA_ROOT) / 'demo' / 'security-test-pack' / 'fortios-insecure.txt'
+    score = upload(client, name, fixture.read_text(), device='fortios-01', vendor='FortiOS')
+    review = score['configuration_reviews'][0]
+    assert review['parser'] == 'fortios-text-observations-v1'
+    rows = {row['id']: row['line_numbers'] for row in review['observations']}
+    assert rows['CFG-FGT-SSH1'] == []
+    assert rows['CFG-FGT-HTTP'] == [5]
+    assert rows['CFG-FGT-TELNET'] == [5]
+    assert rows['CFG-FGT-SNMP'] == [18]
+    assert rows['CFG-FGT-PASSWD'] == [13]
+    assert 'DEMO-NOT-A-REAL-SECRET' not in json.dumps(score)
 
 
 def test_corrupt_brain_does_not_look_healthy(evidence_client):

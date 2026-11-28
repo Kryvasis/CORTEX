@@ -29,3 +29,12 @@ MAX_REQUEST_BYTES = int(os.getenv("TRINETRA_MAX_REQUEST_BYTES", str(2 * 1024 * 1
 
 # Flask secret (dev only)
 FLASK_SECRET = os.getenv("FLASK_SECRET", "trinetra-bridge-dev")
+
+# Optional reviewer proof-of-possession for training-rule activation. The file
+# contains a JSON object mapping reviewer names to opaque tokens. When absent,
+# the local demo keeps the existing body-only reviewer flow.
+TRAINING_REVIEWER_TOKENS_FILE = os.getenv("TRINETRA_REVIEWER_TOKENS_FILE", "")
+
+# Single-process guard for subprocess/network-heavy bridge operations.
+MAX_CONCURRENT_EXPENSIVE_OPS = max(1, int(os.getenv("TRINETRA_MAX_CONCURRENT_EXPENSIVE_OPS", "1")))
+EXPENSIVE_OP_RETRY_AFTER_SECONDS = max(1, int(os.getenv("TRINETRA_EXPENSIVE_OP_RETRY_AFTER", "1")))

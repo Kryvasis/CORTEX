@@ -84,7 +84,7 @@ export default function OverviewView({ api }) {
         <div className="outcome-visual">
           <svg viewBox="0 0 180 180" aria-hidden="true"><circle cx="90" cy="90" r="70" fill="none" stroke="var(--surface3)" strokeWidth="19" />{totals.total > 0 && values.map((value, index) => {
             const length = value / totals.total * 100
-            const segment = <circle key={labels[index]} className={`outcome-segment segment-${index}`} cx="90" cy="90" r="70" fill="none" strokeWidth="19" pathLength="100" strokeDasharray={`${length} ${100 - length}`} strokeDashoffset={-offset} transform="rotate(-90 90 90)" />
+            const segment = <circle key={labels[index]} className={`outcome-segment segment-${index}`} cx="90" cy="90" r="70" fill="none" strokeWidth="19" pathLength="100" strokeDasharray={`${length} ${100 - length}`} style={{ '--draw-from': -(offset + length), '--draw-to': -offset }} transform="rotate(-90 90 90)" />
             offset += length
             return segment
           })}</svg>

@@ -23,7 +23,9 @@ passes. That is more damaging in a security product than a cosmetic defect.
   HTTP, Telnet-capable transport, public/private SNMP communities, and supported
   cleartext/weak password directives. Results identify one-based source lines,
   not raw secret values. Comments, supported banners and negated commands are
-  excluded. Other vendors are explicitly unsupported by this observation layer.
+  excluded. Other vendors were explicitly unsupported by that first observation
+  layer. A later bounded change added informational Cisco, Juniper set-style and
+  scoped FortiOS observations; see `demo/security-test-pack/README.md`.
 - Observations are not formal framework-control verdicts. Missing directives
   mean not observed, not secure. The parser is not a full effective-configuration
   evaluator and cannot resolve all hierarchy, overrides or vendor versions.
@@ -70,8 +72,9 @@ desktop/mobile verification rather than a new visual redesign.
 ## Verification
 
 - `make compile`: successful; existing unchecked Java warnings remain.
-- `.venv/bin/python tests/run_isolated.py`: all 11 Java suites passed;
-  109 Python tests passed and one optional PDF text-extraction test skipped.
+- `.venv/bin/python tests/run_isolated.py`: at that time, all 11 Java suites passed;
+  109 Python tests passed and one optional PDF text-extraction test skipped. The
+  final post-hardening totals are in `docs/cortex-pitch-guide.html`.
 - `npm run lint`: passed with zero warnings.
 - `npm run build`: passed (56 modules; JS 272.45 kB / 84.07 kB gzip).
 - `node --test tests/*.mjs` from frontend: five tests passed.

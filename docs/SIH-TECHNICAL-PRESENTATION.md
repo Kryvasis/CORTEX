@@ -41,16 +41,16 @@ Use one Training screenshot and one Assurance screenshot.
 An operator maps unknown syntax to an allowlisted normalized field. A different
 reviewer activates the draft only after positive and negative regression cases
 pass. Every upload receives an assessment ID and configuration SHA-256. Cortex
-stores hash-chained results, an immutable snapshot, and a locally signed
+stores hash-chained results, a versioned snapshot, and a locally signed
 Ed25519 receipt.
 
 ## Slide 5: Demonstrated results and limits
 
 Show only measurements reproduced for the submitted commit:
 
-- 290 Python tests passed and one skipped in the isolated full-suite run.
-- Java suites and C++ probe tests passed.
-- 21 semantic fixture assertions cover three vendors.
+- 314 bridge tests passed in the final full-suite run.
+- 15 Java suites and C++ probe tests passed.
+- 21 hash-pinned synthetic fixture observations cover three vendors and are labelled as regression consistency, not product accuracy.
 - React lint and production build passed.
 
 Current boundaries: no claim of full framework certification, universal vendor

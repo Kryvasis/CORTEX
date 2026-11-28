@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Cortex — Simple Pitch Guide</title>
+<style>
+  @page { size: A4; margin: 16mm 17mm 18mm; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI Variable Text", "Segoe UI", Arial, sans-serif;
+    font-size: 11.5pt;
+    line-height: 1.5;
+    color: #1b2b30;
+    background: #fff;
+  }
+  h1, h2, h3 { font-family: "Segoe UI Variable Display", "Segoe UI", Arial, sans-serif; color: #0d1b20; margin: 0 0 9pt; }
+  h1 { font-size: 32pt; font-weight: 500; letter-spacing: -1.1pt; line-height: 1.08; }
+  h2 { font-size: 22pt; font-weight: 500; letter-spacing: -.5pt; }
+  h3 { font-size: 13.5pt; font-weight: 600; margin-top: 13pt; }
+  p { margin: 0 0 10pt; }
+  strong { color: #0d1b20; }
+  ul, ol { margin: 0 0 10pt; padding-left: 18pt; }
+  li { margin-bottom: 5pt; }
+  code {
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 9.5pt;
+    color: #24505b;
+    background: #edf3f4;
+    padding: 1pt 4pt;
+    border-radius: 3pt;
+  }
+  .page { page-break-after: always; }
+  .page:last-child { page-break-after: auto; }
+  .kicker {
+    color: #9a7442;
+    font: 600 8.5pt "Cascadia Code", Consolas, monospace;
+    letter-spacing: 1.1pt;
+    text-transform: uppercase;
+    margin-bottom: 5pt;
+  }
+  .lead { font-size: 13.5pt; color: #2c4950; line-height: 1.5; margin-bottom: 14pt; }
+
+  /* Cover */
+  .cover {
+    height: 264mm;
+    margin: -16mm -17mm 0;
+    padding: 30mm 22mm 20mm;
+    color: #eaf1ee;
+    background:
+      radial-gradient(700px 340px at 88% 5%, rgba(215,164,95,.14), transparent 70%),
+      linear-gradient(155deg, #0a1113 0%, #101e22 58%, #070d0f 100%);
+  }
+  .cover .eyebrow { color: #d7a45f; font: 600 9.5pt "Cascadia Code", Consolas, monospace; letter-spacing: 1.5pt; text-transform: uppercase; }
+  .cover h1 { color: #f4f8f5; margin: 22mm 0 10mm; }
+  .cover .subtitle { color: #b9cac7; font-size: 15pt; max-width: 152mm; line-height: 1.45; }
+  .cover .rule { width: 36mm; height: 2pt; background: #d7a45f; margin: 14mm 0; }
+  .cover .big-idea {
+    margin-top: 10mm;
+    padding: 13pt 15pt;
+    border-left: 3pt solid #d7a45f;
+    background: rgba(234,241,238,.07);
+    font-size: 14pt;
+    line-height: 1.5;
+    max-width: 155mm;
+  }
+  .cover .scores { display: flex; gap: 9pt; margin-top: 20mm; }
+  .cover .score {
+    flex: 1;
+    border: .5pt solid #3b5055;
+    border-radius: 5pt;
+    padding: 12pt 10pt;
+    background: rgba(234,241,238,.04);
+    text-align: center;
+  }
+  .cover .score b { display: block; color: #d7a45f; font: 600 21pt "Segoe UI Variable Display", sans-serif; line-height: 1.1; }
+  .cover .score span { color: #c6d5d2; font-size: 9.5pt; }
+  .cover .meta { margin-top: 25mm; border-top: .5pt solid #36494f; padding-top: 7mm; color: #9fb2af; font-size: 10pt; }
+
+  /* Components */
+  .callout { border-left: 3pt solid #d7a45f; background: #f8f4ec; padding: 10pt 13pt; margin: 12pt 0; }
+  .warn { border-left-color: #c8786a; background: #fbf1ef; }
+  .good { border-left-color: #6f9f86; background: #f0f7f3; }
+  .quote { font-size: 15pt; color: #24424b; border-left: 3pt solid #d7a45f; padding-left: 14pt; margin: 14pt 0; }
+
+  .steps { counter-reset: step; margin: 4pt 0 0; padding: 0; list-style: none; }
+  .steps li {
+    position: relative;
+    padding: 10pt 12pt 10pt 42pt;
+    margin-bottom: 7pt;
+    border: .5pt solid #d3e0e2;
+    border-radius: 5pt;
+    background: #fbfdfd;
+  }
+  .steps li::before {
+    counter-increment: step;
+    content: counter(step);
+    position: absolute;
+    left: 11pt; top: 10pt;
+    width: 21pt; height: 21pt;
+    border-radius: 50%;
+    background: #0d1b20;
+    color: #d7a45f;
+    font: 600 9pt "Cascadia Code", Consolas, monospace;
+    text-align: center;
+    line-height: 21pt;
+  }
+  .steps b { display: block; font-size: 12.5pt; margin-bottom: 1pt; }
+
+  .flow { display: flex; gap: 5pt; margin: 11pt 0 14pt; }
+  .flow .box {
+    flex: 1;
+    border: .5pt solid #cfdcdf;
+    border-radius: 5pt;
+    background: #f8fbfb;
+    padding: 9pt;
+    text-align: center;
+    font-size: 9.5pt;
+  }
+  .flow .box b { display: block; color: #9a7442; font-size: 10pt; margin-bottom: 3pt; }
+  .flow .arrow { align-self: center; color: #9a7442; font-size: 14pt; }
+
+  table { width: 100%; border-collapse: collapse; margin: 8pt 0 12pt; font-size: 10pt; }
+  th { text-align: left; background: #e9f0f1; color: #24424b; font-weight: 600; padding: 6pt 7pt; border: .5pt solid #cbdadd; }
+  td { padding: 6pt 7pt; border: .5pt solid #d6e0e2; vertical-align: top; }
+  tr:nth-child(even) td { background: #fafcfc; }
+  .num { color: #9a7442; font: 600 18pt "Segoe UI Variable Display", sans-serif; }
+  .tag { display: inline-block; padding: 1pt 5pt; border-radius: 2pt; background: #e9f0f1; color: #28505b; font-size: 8.5pt; font-weight: 600; }
+  .tag.green { background: #e5f2ea; color: #3f7358; }
+  .tag.red { background: #f7e7e3; color: #9c5145; }
+  .tag.amber { background: #f4e8d6; color: #8a642f; }
+  .avoid { color: #9c5145; text-decoration: line-through; }
+
+  .grid { display: flex; gap: 9pt; margin: 10pt 0 14pt; }
+  .grid > div {
+    flex: 1;
+    border: .5pt solid #d3e0e2;
+    border-radius: 5pt;
+    padding: 11pt 9pt;
+    background: #fbfdfd;
+    text-align: center;
+  }
+  .grid b { display: block; color: #9a7442; font: 600 20pt "Segoe UI Variable Display", sans-serif; line-height: 1.1; }
+  .grid span { font-size: 9.5pt; color: #466068; }
+
+  .verdicts { display: flex; flex-direction: column; gap: 7pt; margin: 11pt 0 14pt; }
+  .verdict { display: flex; gap: 10pt; align-items: flex-start; border: .5pt solid #d3e0e2; border-radius: 5pt; padding: 9pt 11pt; background: #fbfdfd; }
+  .dot { width: 11pt; height: 11pt; border-radius: 50%; margin-top: 4pt; flex: none; }
+  .dot.green { background: #6f9f86; }
+  .dot.red { background: #c8786a; }
+  .dot.grey { background: #9aa9ad; }
+  .dot.blue { background: #6f92b0; }
+  .dot.amber { background: #d7a45f; }
+  .verdict b { display: block; font-size: 12pt; }
+  .verdict span { font-size: 10.5pt; color: #466068; }
+
+  .two { display: flex; gap: 12pt; margin-top: 10pt; }
+  .two > div { flex: 1; }
+  .panel { border: .5pt solid #d3e0e2; border-radius: 5pt; padding: 11pt; background: #fbfdfd; min-height: 104pt; }
+  .panel h3 { margin: 0 0 7pt; font-size: 12.5pt; }
+  .panel ul { margin: 0; padding-left: 16pt; }
+  .panel li { margin-bottom: 5pt; font-size: 10.5pt; }
+  .yes li::marker { color: #6f9f86; }
+  .no li::marker { color: #c8786a; }
+
+  .qa { margin: 0 0 8pt; border-bottom: .5pt solid #dbe4e5; padding-bottom: 7pt; }
+  .qa .q { font-weight: 600; color: #9a7442; font-size: 10.5pt; }
+  .qa .a { font-size: 10.5pt; margin-top: 2pt; }
+
+  .mono-block {
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 10pt;
+    background: #0d1b20;
+    color: #eaf1ee;
+    border-radius: 5pt;
+    padding: 12pt 14pt;
+    margin: 10pt 0 13pt;
+    line-height: 1.6;
+  }
+  .note { font-size: 9.5pt; color: #61777b; }
+  .footer-note { margin-top: 15pt; border-top: .5pt solid #d6e0e2; padding-top: 5pt; font-size: 8.8pt; color: #6d8185; }
+</style>
+</head>
+<body>
+
+<section class="page cover">
+  <div class="eyebrow">Cortex · Simple Pitch Guide</div>
+  <h1>A honest pitch,<br>in plain words</h1>
+  <div class="subtitle">What Cortex is, why it matters, what it can prove, and where it stops — written so anyone can follow it.</div>
+  <div class="rule"></div>
+  <div class="big-idea">
+    <strong>One sentence:</strong> Cortex reads network device settings and shows what the evidence supports — and what it does not.
+  </div>
+  <div class="scores">
+    <div class="score"><b>8.0</b><span>Overall / 10</span></div>
+    <div class="score"><b>7.2</b><span>Strict security view</span></div>
+    <div class="score"><b>9.0</b><span>Interface</span></div>
+    <div class="score"><b>5.3</b><span>Production readiness</span></div>
+  </div>
+  <div class="meta">
+    <b>Built from:</b> the actual repository, tests and claim boundaries<br />
+    <b>Ground rule:</b> no invented accuracy, no fake telemetry, no blockchain claim
+  </div>
+</section>
+
+<section class="page">
+  <div class="kicker">Read this first</div>
+  <h2>1. The pitch in one breath</h2>
+  <p class="lead"><strong>Cortex turns authorized device settings into clear, reviewable findings and a locally signed receipt that can be checked again later.</strong></p>
+
+  <div class="callout good">
+    The strongest story is not “we built an AI scanner.” It is: <strong>“we made configuration checking honest.”</strong> Missing evidence stays unknown, uncertain lines go to a human, suggestions never create scores, and a separate tool can re-check the signed receipt.
+  </div>
+
+  <h3>What makes it different</h3>
+  <ul>
+    <li><strong>Uncertainty stays visible.</strong> A missing line is never counted as a pass.</li>
+    <li><strong>Every answer has a source.</strong> You can trace a finding back to the exact config line.</li>
+    <li><strong>People stay in charge.</strong> A different reviewer must approve any new rule.</li>
+    <li><strong>Trust is checkable.</strong> A receipt is signed locally and can be verified outside the app.</li>
+    <li><strong>Limits are stated.</strong> No expert accuracy, no certification, no blockchain anchor.</li>
+  </ul>
+
+  <div class="quote">It does not ask you to trust a green light. It shows the evidence behind it.</div>
+
+  <p class="note">The ratings on the cover are a subjective, judge-style view of this repository. They are not an official score or a prediction of any real panel.</p>
+</section>
+
+<section class="page">
+  <div class="kicker">Honest scorecard</div>
+  <h2>2. How it was rated</h2>
+  <div class="grid">
+    <div><b>8.0</b><span>Overall prototype</span></div>
+    <div><b>7.2</b><span>Strict security view</span></div>
+    <div><b>9.0</b><span>Interface</span></div>
+    <div><b>5.3</b><span>Production readiness</span></div>
+  </div>
+
+  <table>
+    <tr><th>Area</th><th>Score</th><th>Plain meaning</th></tr>
+    <tr><td>Problem relevance</td><td>8.5</td><td>Weak device hardening is a real, easy-to-understand problem.</td></tr>
+    <tr><td>Demo clarity</td><td>8.5</td><td>Collect → inspect → govern → sign → verify is a clear story.</td></tr>
+    <tr><td>Engineering breadth</td><td>8.5</td><td>React, Flask, Java engine, reports, checks and CI all work together.</td></tr>
+    <tr><td>Regression coverage</td><td>8.0</td><td>15 Java suites, 314 bridge tests, 5 frontend tests, 47 browser checks.</td></tr>
+    <tr><td>Honesty and trust</td><td>8.8</td><td>Uncertainty, advisory-only suggestions, local signing and a detached verifier.</td></tr>
+    <tr><td>Security accuracy</td><td>5.5</td><td>Practice cases exist, but no expert-labelled accuracy result.</td></tr>
+    <tr><td>Novelty</td><td>7.5</td><td>Human-governed rules and an outside verifier are concrete; no external ledger.</td></tr>
+    <tr><td>Production readiness</td><td>5.3</td><td>Local single-operator prototype; no full login, permissions or tenant isolation.</td></tr>
+  </table>
+
+  <div class="callout warn">
+    <strong>Blunt conclusion:</strong> this is a defensible hackathon system, not a production security platform. The clean interface does not turn it into a certified product.
+  </div>
+
+  <p>Why the overall score moved from 7.0 to 8.0: the detached verifier, a pinned 21-case practice corpus, bounded multi-vendor observations, reviewer tokens, a busy guard, PDF snapshots and the approved interface redesign were all added and tested. None of that created expert labels, user accounts or an external anchor.</p>
+</section>
+
+<section class="page">
+  <div class="kicker">Why it exists</div>
+  <h2>3. The problem and the position</h2>
+
+  <h3>The problem</h3>
+  <p>Network devices are hardened by people reading long configuration files. Evidence is scattered, vendor syntax differs, and a “pass” often means nobody checked the missing line. A tool that quietly turns uncertainty into green checks is worse than no tool.</p>
+  <ul>
+    <li><strong>Operators</strong> need a fast view of what the supplied settings actually support.</li>
+    <li><strong>Reviewers</strong> need to govern new recognition knowledge without a model silently changing scores.</li>
+    <li><strong>Auditors</strong> need reports that retain provenance and reveal integrity failures.</li>
+  </ul>
+
+  <h3>What Cortex is — and is not</h3>
+  <div class="flow">
+    <div class="box"><b>Not</b>A certification service, a penetration tester, or an auto-fix engine.</div>
+    <div class="box"><b>Is</b>A local workspace to collect, check, explain, govern and verify evidence.</div>
+    <div class="box"><b>For</b>Authorized, sanitized configuration evidence in a hackathon context.</div>
+  </div>
+
+  <h3>Why the name</h3>
+  <p>The cortex is where signals become meaning. Cortex does not own the network; it turns raw device text into an understandable evidence trail. The subtitle “Configuration intelligence” reinforces that without claiming autonomy.</p>
+
+  <div class="callout">
+    <strong>Differentiator sentence:</strong> Cortex is not trying to be smarter than the reviewer. It makes the reviewer's evidence, uncertainty and decisions traceable.
+  </div>
+</section>
+
+<section class="page">
+  <div class="kicker">How it works</div>
+  <h2>4. From start to finish</h2>
+  <ol class="steps">
+    <li><b>Add evidence</b>Upload a file, paste text, or read from a device you are allowed to read. All paths become the same kind of evidence.</li>
+    <li><b>Check the boundary</b>The local service checks names, request origin, size and collection policy before anything reaches the engine.</li>
+    <li><b>Understand the text</b>The Java engine detects vendor context, keeps source line numbers, and applies fixed checks.</li>
+    <li><b>Score transparently</b>28 controls map to six frameworks. The score is a mapped-check pass rate, not a certificate.</li>
+    <li><b>Govern new knowledge</b>Suggestions are advisory. A different reviewer must approve a draft rule before it changes anything.</li>
+    <li><b>Report and verify</b>PDFs are generated from recorded evidence; a signed receipt is checked by a separate tool.</li>
+  </ol>
+
+  <div class="callout good">
+    <strong>Demo tip:</strong> do not start with an architecture diagram. Show one config line → its source → its verdict → its control mapping → the receipt. Then zoom out.
+  </div>
+</section>
+
+<section class="page">
+  <div class="kicker">What you see</div>
+  <h2>5. The interface and the answers</h2>
+
+  <table>
+    <tr><th>Screen</th><th>What it is for</th></tr>
+    <tr><td><strong>Overview</strong></td><td>Session, outcome ring and workflow steps.</td></tr>
+    <tr><td><strong>Upload &amp; collect</strong></td><td>File, paste or authorized collection, with optional device details.</td></tr>
+    <tr><td><strong>Results</strong></td><td>Findings, source lines, framework tabs and PDF export.</td></tr>
+    <tr><td><strong>Training</strong></td><td>Unknown lines, draft rules and independent approval.</td></tr>
+    <tr><td><strong>Devices</strong></td><td>Each device's vendor, collection method and posture.</td></tr>
+    <tr><td><strong>Assurance</strong></td><td>Coverage, claim boundaries, receipt generation and verification.</td></tr>
+    <tr><td><strong>System</strong></td><td>Doctor diagnostics and saved-session inventory.</td></tr>
+  </table>
+
+  <h3>The five answers</h3>
+  <div class="verdicts">
+    <div class="verdict"><span class="dot green"></span><div><b>Pass</b><span>A safe setting is explicitly present.</span></div></div>
+    <div class="verdict"><span class="dot red"></span><div><b>Fail</b><span>An unsafe setting is explicitly present.</span></div></div>
+    <div class="verdict"><span class="dot grey"></span><div><b>Manual review</b><span>Evidence is missing or unclear; a human should look.</span></div></div>
+    <div class="verdict"><span class="dot blue"></span><div><b>Not tested</b><span>No check applies to this device.</span></div></div>
+    <div class="verdict"><span class="dot amber"></span><div><b>Error</b><span>The engine could not evaluate it.</span></div></div>
+  </div>
+
+  <p class="note">The interface uses one signal colour, a quiet navigation rail, restrained motion and a single outcome-ring draw. A reduced-motion setting is honoured. The cinematic intro is preserved.</p>
+</section>
+
+<section class="page">
+  <div class="kicker">Trust, simply</div>
+  <h2>6. What the receipt proves</h2>
+
+  <div class="flow">
+    <div class="box"><b>1</b>Evidence records are linked by hashes.</div>
+    <div class="arrow">→</div>
+    <div class="box"><b>2</b>A fingerprint summary is made.</div>
+    <div class="arrow">→</div>
+    <div class="box"><b>3</b>A local key signs the receipt.</div>
+    <div class="arrow">→</div>
+    <div class="box"><b>4</b>A separate tool rechecks it.</div>
+  </div>
+
+  <div class="two">
+    <div class="panel">
+      <h3>What is checked</h3>
+      <ul class="yes">
+        <li>The hash chain is intact before signing.</li>
+        <li>The signature matches the embedded local key.</li>
+        <li>A detached CLI rechecks outside the Flask app.</li>
+        <li>Available local evidence is compared with the receipt.</li>
+        <li>PDF exports carry a frozen report snapshot ID.</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <h3>What is not claimed</h3>
+      <ul class="no">
+        <li>Expert-labelled accuracy or real-world precision.</li>
+        <li>An independent blockchain or ledger anchor.</li>
+        <li>Full user identity, permissions or tenant isolation.</li>
+        <li>Protection from a privileged host administrator.</li>
+        <li>Certification that the network is secure.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="callout warn">
+    <strong>Say it out loud:</strong> this is local tamper evidence. The detached verifier improves trust, but it is not a ledger anchor. An external anchor is future work.
+  </div>
+
+  <p class="note">A real generated receipt was checked: signature valid, chain intact, evidence matched, external anchor unverified. Changing one signed field made the verifier exit with an error. The optional reviewer token is proof of possession, like a key fob, not a login system.</p>
+</section>
+
+<section class="page">
+  <div class="kicker">Learning with guardrails</div>
+  <h2>7. Human-governed suggestions</h2>
+  <p class="lead">Cortex may suggest how to read an unknown line, but it never silently changes a score.</p>
+
+  <ol class="steps">
+    <li><b>An unknown line appears</b>The engine records it as unresolved evidence, not a guessed pass.</li>
+    <li><b>A helper suggests a draft</b>A simple local helper or optional cloud helper proposes a rule shape.</li>
+    <li><b>The draft stays inert</b>It records author, examples, confidence, control ID and version, but the parser ignores it.</li>
+    <li><b>A different reviewer approves</b>Self-approval is rejected. Regression examples must pass before activation.</li>
+  </ol>
+
+  <div class="callout good">
+    <strong>Why this matters:</strong> it is the difference between “AI decides” and “AI assists, a person decides.” The Java checks remain authoritative.
+  </div>
+
+  <h3>Where the technology sits</h3>
+  <table>
+    <tr><th>Part</th><th>What it does</th></tr>
+    <tr><td>React + Vite</td><td>Fast local workspace with route-driven stages and plain scoped CSS.</td></tr>
+    <tr><td>Flask bridge</td><td>Small, explicit request boundary and session orchestration.</td></tr>
+    <tr><td>Java engine</td><td>Strongly typed evidence, chain, parser adapters, scorer and reports.</td></tr>
+    <tr><td>Collection helpers</td><td>SSH and HTTPS retrieval with host-key, redirect and size controls.</td></tr>
+  </table>
+</section>
+
+<section class="page">
+  <div class="kicker">Why it can win</div>
+  <h2>8. Strengths to show</h2>
+  <table>
+    <tr><th>#</th><th>Strength</th><th>How to present it</th></tr>
+    <tr><td>1</td><td><strong>Honest uncertainty</strong> with five answers and source lines.</td><td>Show insecure, hardened and incomplete samples. The last must stay unresolved.</td></tr>
+    <tr><td>2</td><td><strong>One evidence path</strong> for file, paste and authorized collection.</td><td>Say “thin retrieval, shared engine,” not “two scanners.”</td></tr>
+    <tr><td>3</td><td><strong>Human-governed learning.</strong></td><td>Demo self-approval rejection, then approval by a different reviewer.</td></tr>
+    <tr><td>4</td><td><strong>Explainable mapping</strong> across six frameworks.</td><td>Trace one config line → check → control → remediation.</td></tr>
+    <tr><td>5</td><td><strong>Local tamper evidence</strong> with an outside verifier.</td><td>Say “tamper-evident and ledger-ready,” never “blockchain verified.”</td></tr>
+    <tr><td>6</td><td><strong>Multi-vendor engineering.</strong></td><td>Be precise: adapters exist; semantic depth is uneven and not production validated.</td></tr>
+    <tr><td>7</td><td><strong>Serious verification.</strong></td><td>Use 15 Java suites, 314 bridge tests, 5 frontend tests, 47 browser checks, 21 pinned practice cases, CodeQL and SBOM as discipline evidence.</td></tr>
+    <tr><td>8</td><td><strong>Premium, human interface.</strong></td><td>Let the field console make the first impression, then move to evidence.</td></tr>
+    <tr><td>9</td><td><strong>One-command start.</strong></td><td><code>make start</code> lets judges reproduce it without a deployment lecture.</td></tr>
+  </table>
+
+  <div class="callout good">
+    <strong>Closing line:</strong> “Cortex makes configuration assurance explainable, governable and verifiable — without pretending to be certain.”
+  </div>
+</section>
+
+<section class="page">
+  <div class="kicker">Be brutally honest</div>
+  <h2>9. Weaknesses and safe answers</h2>
+  <table>
+    <tr><th>Question</th><th>Honest reality</th><th>Safe answer</th></tr>
+    <tr><td>Is the accuracy measured?</td><td>No expert-labelled corpus; 21 synthetic cases only.</td><td>“We do not claim accuracy. Practice results are labelled as regression consistency, not expert truth.”</td></tr>
+    <tr><td>Are all vendors equal?</td><td>Cisco is deepest; Juniper and FortiOS observations are bounded and informational.</td><td>“Detection depth and semantic depth are reported separately.”</td></tr>
+    <tr><td>Is it production ready?</td><td>No full login, permissions, isolation, managed keys or hard job limits.</td><td>“Local single-operator prototype with optional reviewer token and in-process busy guard.”</td></tr>
+    <tr><td>Is it blockchain verified?</td><td>No external ledger anchor is configured.</td><td>“Local tamper evidence today; ledger anchoring is future work.”</td></tr>
+    <tr><td>Are fixes applied automatically?</td><td>Commands are not executed; guidance is review-required.</td><td>“Advice is evidence-backed and human-approved, never auto-applied.”</td></tr>
+    <tr><td>Are exports locked?</td><td>PDFs pin a snapshot hash, but export is not a transactional lock.</td><td>“Avoid concurrent export during the demo; true snapshot jobs are next.”</td></tr>
+    <tr><td>Can configs contain secrets?</td><td>They can; redaction and retention policy are incomplete.</td><td>“Use sanitized fixtures. Secret-like values are masked in serialization.”</td></tr>
+    <tr><td>Are there rough edges?</td><td>Large configs can take 10–30s; legacy <code>Trinetra</code> names remain internally.</td><td>“Use supplied fixtures and watch per-file status. Product and UI are Cortex.”</td></tr>
+  </table>
+
+  <h3>Three improvements with the best return</h3>
+  <ol>
+    <li>One expert-reviewed multi-vendor corpus with published scope and false-positive rate.</li>
+    <li>Real user identity and permissions, so reviewer tokens become genuine decisions.</li>
+    <li>Hard bounded jobs and an independently operated anchor.</li>
+  </ol>
+</section>
+
+<section class="page">
+  <div class="kicker">Be ready</div>
+  <h2>10. Quick questions</h2>
+
+  <div class="qa"><div class="q">Why not use an existing auditor?</div><div class="a">Most tools evaluate syntax. Cortex exposes the path from source line to control mapping, keeps uncertainty visible and governs new rules with independent approval.</div></div>
+  <div class="qa"><div class="q">What does a pass prove?</div><div class="a">That a supported check matched the supplied evidence under the stated vendor scope. It does not prove runtime effectiveness or compliance certification.</div></div>
+  <div class="qa"><div class="q">How do you measure false positives?</div><div class="a">We do not publish a product number without an expert-labelled corpus. The validation tool refuses small or single-vendor datasets. The shipped 21-case result is explicitly labelled synthetic.</div></div>
+  <div class="qa"><div class="q">Can a local administrator rewrite the chain?</div><div class="a">Yes. They control the local trust base. The chain detects incidental edits, not a privileged attacker. An independent anchor is future work.</div></div>
+  <div class="qa"><div class="q">Why does this need blockchain?</div><div class="a">Today it does not claim blockchain. It uses hashing and local signing to make evidence tamper-evident. External anchoring is justified only when verifiers do not trust the assessor host.</div></div>
+  <div class="qa"><div class="q">Is AI generating findings?</div><div class="a">No. Java deterministic checks generate verdicts. Helpers only suggest labels or narrative and fall back offline.</div></div>
+  <div class="qa"><div class="q">How are credentials protected?</div><div class="a">Request-scoped, masked, rejected for insecure schemes, stripped on cross-host redirects and never stored. Uploaded config itself may still contain secrets, so sanitized evidence is required.</div></div>
+  <div class="qa"><div class="q">Who tested it in practice?</div><div class="a">15 Java suites, 314 bridge tests, 5 frontend tests and 47 browser checks. No hardware-lab or expert field study is claimed.</div></div>
+  <div class="qa"><div class="q">Is it production ready?</div><div class="a">No. It is a local prototype with documented production prerequisites. That honesty is part of the product.</div></div>
+</section>
+
+<section class="page">
+  <div class="kicker">Run it live</div>
+  <h2>11. Five-minute demo</h2>
+  <div class="mono-block">cd ~/CORTEX
+make start
+# open http://127.0.0.1:5000</div>
+  <table>
+    <tr><th>Time</th><th>Show</th><th>Say</th></tr>
+    <tr><td>0:00–0:30</td><td>Brief intro, then the workspace rail and outcome ring.</td><td>“A field console for assessors — one signal colour, no decorative telemetry.”</td></tr>
+    <tr><td>0:30–1:20</td><td>Upload <code>cisco-lab-01.txt</code>, run the scan.</td><td>“File and live collection share one evidence path; unknown data stays unknown.”</td></tr>
+    <tr><td>1:20–1:50</td><td>Open one finding: source line, verdict, mapping, fix.</td><td>“Every number is traceable to recorded evidence.”</td></tr>
+    <tr><td>1:50–2:40</td><td>Show framework tabs and one coverage gap.</td><td>“A mapped pass is not a certification.”</td></tr>
+    <tr><td>2:40–3:20</td><td>Training: propose a draft, reject self-approval, approve with a different reviewer.</td><td>“Models may suggest; humans govern.”</td></tr>
+    <tr><td>3:20–3:45</td><td>Devices: show per-device vendor and posture.</td><td>“Fleet view with provenance, not a collapsed average.”</td></tr>
+    <tr><td>3:45–4:20</td><td>System: run diagnostics.</td><td>“The doctor checks definitions, sessions and helper state.”</td></tr>
+    <tr><td>4:20–4:55</td><td>Assurance: generate and verify a receipt; run <code>tools/verify_receipt.py</code>.</td><td>“Local tamper evidence and a detached verifier; no blockchain claim.”</td></tr>
+    <tr><td>4:55–5:00</td><td>Close on the one-liner.</td><td>“Cortex makes configuration assurance explainable, governable and verifiable.”</td></tr>
+  </table>
+
+  <div class="callout">
+    <strong>Fallback:</strong> if the React bundle cannot load, open <code>http://127.0.0.1:5000/ui</code>. It always serves a sanitized plain-HTML recovery UI. Use supplied fixtures; avoid empty or very large configs.
+  </div>
+</section>
+
+<section class="page">
+  <div class="kicker">Proof, not adjectives</div>
+  <h2>12. What was actually checked</h2>
+  <table>
+    <tr><th>Check</th><th>Result at final review</th></tr>
+    <tr><td>Java suites</td><td>All 15 passed in an isolated copy; real sessions were not touched.</td></tr>
+    <tr><td>Bridge tests</td><td><strong>314 passed</strong> via <code>pytest bridge/tests</code>.</td></tr>
+    <tr><td>Frontend tests</td><td><strong>5 passed</strong> via <code>node --test tests/*.mjs</code>.</td></tr>
+    <tr><td>Lint / build</td><td>ESLint clean; Vite build successful.</td></tr>
+    <tr><td>Browser checks</td><td><strong>47/47 passed</strong> at 1440, 1024, 768 and 390px, including a real scan and reduced motion.</td></tr>
+    <tr><td>Detached verifier</td><td>Real signed receipt: valid signature, intact chain, matching evidence, <code>external_anchor_verified: false</code>; tampered copy exits 1.</td></tr>
+    <tr><td>Practice corpus</td><td>21 hash-pinned cases, labelled synthetic regression consistency, not expert accuracy.</td></tr>
+    <tr><td>Doctor diagnostics</td><td>124 test definitions, valid sessions, compiled classes OK; AI keys absent locally with fallback.</td></tr>
+  </table>
+
+  <h3>Words to use</h3>
+  <ul>
+    <li>“Locally signed, tamper-evident receipt”</li>
+    <li>“Mapped-check pass rate”</li>
+    <li>“Advisory suggestions, human-governed rules”</li>
+    <li>“Unknown or manual review”</li>
+    <li>“Local single-operator prototype”</li>
+    <li>“Measured software behaviour”</li>
+  </ul>
+
+  <h3>If a judge asks for one improvement</h3>
+  <p>“An independently reviewed multi-vendor corpus, published with scope and false-positive rate. That turns honesty from a design principle into a measured result.”</p>
+
+  <div class="footer-note">Cortex · Simple Pitch Guide · Generated from repository evidence on 27 November 2026.</div>
+</section>
+
+</body>
+</html>

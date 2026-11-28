@@ -22,7 +22,8 @@ JAVA_TEST_CLASSES := TrinetraNormalizedResultsTest TrinetraAuditTest \
                      TrinetraComplianceTest TrinetraStatNormalizedResultsTest \
                      TrinetraComplianceScorerTest TrinetraNarrativeGeneratorTest \
                      TrinetraAuditReportBuilderTest TrinetraJuniperConnectorTest \
-                     TrinetraMultiVendorE2ETest TrainingNormalizationTest MultiVendorSemanticFixtureTest
+                     TrinetraMultiVendorE2ETest TrainingNormalizationTest MultiVendorSemanticFixtureTest \
+                     ConfigObservationsVendorTest TrinetraSbcDeviceProvenanceTest
 RUNTIME_CP        := $(CURDIR)/$(OUT_DIR):$(CURDIR)/lib/*
 
 # ================================================================

@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Cortex — Plain English Guide</title>
+<style>
+  @page { size: A4; margin: 16mm 17mm 18mm; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI Variable Text", "Segoe UI", Arial, sans-serif;
+    font-size: 13pt;
+    line-height: 1.55;
+    color: #1b2b30;
+    background: #fff;
+  }
+  h1, h2, h3 { font-family: "Segoe UI Variable Display", "Segoe UI", Arial, sans-serif; color: #0d1b20; margin: 0 0 10pt; }
+  h1 { font-size: 34pt; font-weight: 500; letter-spacing: -1.2pt; line-height: 1.08; }
+  h2 { font-size: 24pt; font-weight: 500; letter-spacing: -.6pt; }
+  h3 { font-size: 15pt; font-weight: 600; margin-top: 16pt; }
+  p { margin: 0 0 12pt; }
+  strong { color: #0d1b20; }
+  code {
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 10.5pt;
+    color: #24505b;
+    background: #edf3f4;
+    padding: 1pt 5pt;
+    border-radius: 3pt;
+  }
+  .page { page-break-after: always; }
+  .page:last-child { page-break-after: auto; }
+  .kicker {
+    color: #9a7442;
+    font: 600 9pt "Cascadia Code", Consolas, monospace;
+    letter-spacing: 1.1pt;
+    text-transform: uppercase;
+    margin-bottom: 6pt;
+  }
+  .lead { font-size: 15pt; color: #2c4950; line-height: 1.5; margin-bottom: 18pt; }
+
+  /* Cover */
+  .cover {
+    height: 264mm;
+    margin: -16mm -17mm 0;
+    padding: 30mm 22mm 20mm;
+    color: #eaf1ee;
+    background:
+      radial-gradient(700px 340px at 88% 5%, rgba(215,164,95,.14), transparent 70%),
+      linear-gradient(155deg, #0a1113 0%, #101e22 58%, #070d0f 100%);
+  }
+  .cover .eyebrow { color: #d7a45f; font: 600 10pt "Cascadia Code", Consolas, monospace; letter-spacing: 1.5pt; text-transform: uppercase; }
+  .cover h1 { color: #f4f8f5; margin: 22mm 0 10mm; }
+  .cover .subtitle { color: #b9cac7; font-size: 16pt; max-width: 150mm; line-height: 1.45; }
+  .cover .rule { width: 36mm; height: 2pt; background: #d7a45f; margin: 14mm 0; }
+  .cover .big-idea {
+    margin-top: 10mm;
+    padding: 14pt 16pt;
+    border-left: 3pt solid #d7a45f;
+    background: rgba(234,241,238,.07);
+    font-size: 15pt;
+    line-height: 1.5;
+    max-width: 158mm;
+  }
+  .cover .chips { display: flex; gap: 10pt; margin-top: 20mm; }
+  .cover .chip {
+    flex: 1;
+    border: .5pt solid #3b5055;
+    border-radius: 5pt;
+    padding: 14pt 12pt;
+    background: rgba(234,241,238,.04);
+    color: #d7a45f;
+    font: 600 15pt "Segoe UI Variable Display", sans-serif;
+  }
+  .cover .chip small { display: block; color: #c6d5d2; font: 400 10.5pt "Segoe UI Variable Text", sans-serif; margin-top: 4pt; }
+  .cover .meta { margin-top: 26mm; border-top: .5pt solid #36494f; padding-top: 7mm; color: #9fb2af; font-size: 10.5pt; }
+
+  /* Simple components */
+  .callout { border-left: 3pt solid #d7a45f; background: #f8f4ec; padding: 11pt 14pt; margin: 14pt 0; }
+  .warn { border-left-color: #c8786a; background: #fbf1ef; }
+  .good { border-left-color: #6f9f86; background: #f0f7f3; }
+  .quote {
+    font-size: 17pt;
+    color: #24424b;
+    border-left: 3pt solid #d7a45f;
+    padding-left: 16pt;
+    margin: 16pt 0;
+  }
+  .config {
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 11pt;
+    background: #0d1b20;
+    color: #eaf1ee;
+    border-radius: 5pt;
+    padding: 14pt 16pt;
+    margin: 12pt 0 16pt;
+    line-height: 1.7;
+  }
+  .config .bad { color: #f0a89c; }
+  .config .ok { color: #9fd7b5; }
+  .config .muted { color: #84999d; }
+
+  .steps { counter-reset: step; margin: 4pt 0 0; padding: 0; list-style: none; }
+  .steps li {
+    position: relative;
+    padding: 12pt 14pt 12pt 48pt;
+    margin-bottom: 9pt;
+    border: .5pt solid #d3e0e2;
+    border-radius: 5pt;
+    background: #fbfdfd;
+  }
+  .steps li::before {
+    counter-increment: step;
+    content: counter(step);
+    position: absolute;
+    left: 13pt; top: 12pt;
+    width: 23pt; height: 23pt;
+    border-radius: 50%;
+    background: #0d1b20;
+    color: #d7a45f;
+    font: 600 10pt "Cascadia Code", Consolas, monospace;
+    text-align: center;
+    line-height: 23pt;
+  }
+  .steps b { display: block; font-size: 14pt; margin-bottom: 2pt; }
+
+  .verdicts { display: flex; flex-direction: column; gap: 8pt; margin: 12pt 0 16pt; }
+  .verdict {
+    display: flex;
+    align-items: flex-start;
+    gap: 12pt;
+    border: .5pt solid #d3e0e2;
+    border-radius: 5pt;
+    padding: 10pt 12pt;
+    background: #fbfdfd;
+  }
+  .dot { width: 12pt; height: 12pt; border-radius: 50%; margin-top: 4pt; flex: none; }
+  .dot.green { background: #6f9f86; }
+  .dot.red { background: #c8786a; }
+  .dot.grey { background: #9aa9ad; }
+  .dot.blue { background: #6f92b0; }
+  .dot.amber { background: #d7a45f; }
+  .verdict b { display: block; font-size: 13.5pt; }
+  .verdict span { font-size: 11.5pt; color: #466068; }
+
+  .bar { display: flex; height: 18pt; border-radius: 4pt; overflow: hidden; border: .5pt solid #cfdcdf; margin: 10pt 0 6pt; }
+  .bar i { display: block; height: 100%; }
+  .bar .g { background: #6f9f86; width: 42%; }
+  .bar .r { background: #c8786a; width: 18%; }
+  .bar .u { background: #c9d3d5; width: 40%; }
+  .note { font-size: 10.5pt; color: #61777b; }
+
+  .two { display: flex; gap: 14pt; margin-top: 10pt; }
+  .two > div { flex: 1; }
+  .panel { border: .5pt solid #d3e0e2; border-radius: 5pt; padding: 12pt; background: #fbfdfd; min-height: 116pt; }
+  .panel h3 { margin: 0 0 8pt; font-size: 13.5pt; }
+  .panel ul { margin: 0; padding-left: 17pt; }
+  .panel li { margin-bottom: 6pt; font-size: 12pt; }
+  .yes li::marker { color: #6f9f86; }
+  .no li::marker { color: #c8786a; }
+
+  .facts { display: flex; gap: 10pt; margin: 12pt 0 16pt; }
+  .fact {
+    flex: 1;
+    text-align: center;
+    border: .5pt solid #d3e0e2;
+    border-radius: 5pt;
+    padding: 12pt 6pt;
+    background: #fbfdfd;
+  }
+  .fact b { display: block; color: #9a7442; font: 600 22pt "Segoe UI Variable Display", sans-serif; line-height: 1.1; }
+  .fact span { font-size: 10.5pt; color: #466068; }
+
+  .footer-note { margin-top: 18pt; border-top: .5pt solid #d6e0e2; padding-top: 6pt; font-size: 9.5pt; color: #6d8185; }
+</style>
+</head>
+<body>
+
+<section class="page cover">
+  <div class="eyebrow">Cortex · Plain English</div>
+  <h1>Cortex, without<br />the jargon</h1>
+  <div class="subtitle">A few minutes to understand what it does, what it shows, and what it cannot promise.</div>
+  <div class="rule"></div>
+  <div class="big-idea">
+    <strong>Think of it this way:</strong> Cortex is a careful reader of network device settings. It points out what looks good, what looks risky, and what it simply cannot tell.
+  </div>
+  <div class="chips">
+    <div class="chip">Read<small>It reads the device settings.</small></div>
+    <div class="chip">Check<small>It applies clear, fixed rules.</small></div>
+    <div class="chip">Record<small>It keeps a signed note of what it saw.</small></div>
+  </div>
+  <div class="meta">
+    <b>Read time:</b> about 3 minutes<br />
+    <b>No technical background needed.</b>
+  </div>
+</section>
+
+<section class="page">
+  <div class="kicker">The problem</div>
+  <h2>Why read the settings at all?</h2>
+  <p class="lead">Routers and switches follow long lists of written instructions. One small mistake can leave a door open.</p>
+
+  <p>Those instructions are hard to read by eye. Cortex reads them for you and highlights the lines that matter. It does not watch the network or stop attackers. It only reports what the written settings say.</p>
+
+  <div class="config">
+    <span class="muted">! A router configuration looks like this</span><br />
+    hostname branch-router<br />
+    <span class="bad">ip ssh version 1</span> <span class="muted">← old, unsafe remote login</span><br />
+    <span class="ok">ip ssh version 2</span> <span class="muted">← safer remote login</span><br />
+    <span class="muted">no logging host ...</span> <span class="muted">← no log server is named</span>
+  </div>
+
+  <div class="callout good">
+    <strong>The important habit:</strong> if Cortex does not see a setting, it says “unknown.” It never guesses that an unseen setting is safe.
+  </div>
+
+  <div class="quote">It is a careful reader, not a security guard.</div>
+
+  <p class="note">Sometimes you give Cortex a saved copy of the settings. Sometimes, with permission, it reads them from a device. Both paths end in the same kind of report.</p>
+</section>
+
+<section class="page">
+  <div class="kicker">What you do</div>
+  <h2>Four steps to a report</h2>
+  <p class="lead">You do very little. Cortex does the reading.</p>
+
+  <ol class="steps">
+    <li><b>Open the app</b>Type <code>make start</code>, then open the web page it shows. Click “Open workspace.”</li>
+    <li><b>Add the settings</b>Upload a config file, paste the text, or let Cortex read a device you are allowed to read.</li>
+    <li><b>Press the scan button</b>Cortex checks the text against its list of rules and records where each answer came from.</li>
+    <li><b>Read the report</b>You see good lines, risky lines, unknowns, and a short summary you can export as a PDF.</li>
+  </ol>
+
+  <div class="callout">
+    <strong>Two words you will see:</strong><br />
+    A <strong>session</strong> is one check-up. A <strong>device</strong> is one machine inside that check-up. One session can hold several devices, and each keeps its own result.
+  </div>
+</section>
+
+<section class="page">
+  <div class="kicker">What you see</div>
+  <h2>Five kinds of answers</h2>
+  <p class="lead">Every check ends in one of five simple outcomes.</p>
+
+  <div class="verdicts">
+    <div class="verdict"><span class="dot green"></span><div><b>Good</b><span>The safe setting is clearly written in the config.</span></div></div>
+    <div class="verdict"><span class="dot red"></span><div><b>Risky</b><span>An unsafe setting is clearly written in the config.</span></div></div>
+    <div class="verdict"><span class="dot grey"></span><div><b>Unknown</b><span>The needed line is missing or unclear. A human should look.</span></div></div>
+    <div class="verdict"><span class="dot blue"></span><div><b>Not checked</b><span>No rule applies to this kind of device.</span></div></div>
+    <div class="verdict"><span class="dot amber"></span><div><b>Error</b><span>Cortex could not read or evaluate that part.</span></div></div>
+  </div>
+
+  <h3>About the score</h3>
+  <p>The score is only a count: of the checks that applied, how many were clearly good. Missing or unclear lines are counted as not good.</p>
+  <div class="bar"><i class="g"></i><i class="r"></i><i class="u"></i></div>
+  <p class="note">In this example, green = good, red = risky, grey = unknown. It is a summary, not a grade or a certificate.</p>
+
+  <div class="callout warn">
+    <strong>Do not read it as:</strong> “this network is safe.” Read it as: “here is what the written evidence supports, and here is what remains unknown.”
+  </div>
+</section>
+
+<section class="page">
+  <div class="kicker">Trust, simply</div>
+  <h2>The receipt is a tamper sticker</h2>
+  <p class="lead">After a check, Cortex signs a short note called a receipt.</p>
+
+  <div class="two">
+    <div class="panel">
+      <h3>What the note does</h3>
+      <ul class="yes">
+        <li>It lists fingerprints of the evidence in order.</li>
+        <li>It is signed with a key kept on this computer.</li>
+        <li>A separate tool can re-check the signature and fingerprints.</li>
+        <li>If the evidence is edited later, the note will not match.</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <h3>What it does not do</h3>
+      <ul class="no">
+        <li>It does not prove the settings were safe to begin with.</li>
+        <li>It does not use a blockchain or outside ledger.</li>
+        <li>It does not know who you are or manage user accounts.</li>
+        <li>It does not protect against someone who controls the computer.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="callout">
+    <strong>Plain analogy:</strong> like a tamper sticker on a parcel, it shows whether the box was opened after it was sealed. It says nothing about whether the contents were good on day one.
+  </div>
+
+  <p class="note">A reviewer key can be switched on for an extra check. It is like a key fob, not a full login system. A PDF export also records a frozen copy of exactly what was reported.</p>
+</section>
+
+<section class="page">
+  <div class="kicker">The honest fine print</div>
+  <h2>What was checked — and what was not</h2>
+
+  <div class="facts">
+    <div class="fact"><b>15</b><span>Java suites</span></div>
+    <div class="fact"><b>314</b><span>bridge tests</span></div>
+    <div class="fact"><b>5</b><span>frontend tests</span></div>
+    <div class="fact"><b>47</b><span>browser checks</span></div>
+  </div>
+
+  <p>These automatic checks show that the software behaves the way it was written to behave. They are <strong>not</strong> proof of expert accuracy or real-world security. No hardware-lab or expert field study is claimed.</p>
+
+  <p>There are also 21 made-up practice examples used to check rule behavior. The app labels these as practice-only, not expert accuracy.</p>
+
+  <h3>Try it yourself</h3>
+  <p>
+    Run <code>make start</code>, open <code>http://127.0.0.1:5000</code>, click “Open workspace,” then upload
+    <code>demo/sample_configs/cisco-lab-01.txt</code>.
+  </p>
+
+  <div class="callout good">
+    <strong>Finish here:</strong> Cortex makes evidence, uncertainty, and human decisions traceable. It does not certify security, and it does not pretend to.
+  </div>
+
+  <div class="footer-note">Cortex · Plain English Guide · Generated from the repository on 27 November 2026.</div>
+</section>
+
+</body>
+</html>

@@ -11,7 +11,7 @@ and missing evidence remains `manual_review`. `blank.txt` and
 `not-a-config.html` remain negative upload cases.
 
 Every new upload has an assessment ID, config SHA-256, hash-chained evidence
-reasons, and an immutable JSON snapshot. The older notes below document the
+reasons, and a versioned JSON snapshot. The older notes below document the
 pre-fix 2026-09-04 baseline and are retained only as engineering history; do not
 use `verify_demo.py` as the current pass/fail authority. These excerpts are not
 deployable configurations, vendor-approved baselines, accuracy evidence, or a
@@ -21,10 +21,14 @@ claim of certification. Follow `validation/README.md` for accuracy measurement.
 
 The table and findings below are the **historical pre-fix baseline**, not the
 current output. Fresh configuration uploads now yield manual-review runtime
-checks, without unsupported passes. Cisco IOS text observations separately
-identify five supported risky directive types with source-line numbers. The
-hardened excerpt means those directives were not observed, not that it passed
-an audit. Juniper semantic observation coverage remains unsupported.
+checks, without unsupported passes. Cisco IOS, Juniper set-style and scoped
+FortiOS text observations disclose supported risky directive types with
+source-line numbers; Juniper and FortiOS rules honour later superseding
+directives, and FortiOS rules are block-scoped. New vendor observations are
+informational and do not override semantic verdicts. The hardened excerpt
+means those directives were not observed, not that it passed an audit. Other
+vendors and hierarchical Junos `show configuration` syntax remain unsupported
+by the text-observation layer.
 
 Use a **new assessment and reupload**: historical evidence is deliberately not
 rewritten. Run `.venv/bin/python tests/run_isolated.py` for the updated regression

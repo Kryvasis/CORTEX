@@ -31,8 +31,60 @@ def test_capability_report_never_invents_accuracy():
     assert report["probe_scripts"] > 0
     assert report["accuracy"]["status"] == "not_independently_measured"
     assert report["accuracy"]["precision"] is None
+    assert report["synthetic_regression"]["status"] == "synthetic_rule_contract_consistency_only"
+    assert report["synthetic_regression"]["expert_reviewed"] is False
+    vendors = {row["vendor"]: row for row in report["vendors"]}
+    assert "line-scoped" in vendors["Juniper JunOS"]["observation_scope"]
+    assert "block-scoped" in vendors["FortiOS"]["observation_scope"]
+    assert all(row["production_validated"] is False for row in report["vendors"])
     assert "not certification" in report["claims"]["scoring"].lower()
     assert "not independently anchored" in report["claims"]["integrity"].lower()
+    assert "not a ledger anchor" in report["claims"]["detached_verifier"].lower()
+
+
+def test_assurance_session_list_is_empty_without_saved_evidence(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module, "TRINETRA_ROOT", str(tmp_path))
+    response = app_module.app.test_client().get("/api/assurance/sessions")
+    assert response.status_code == 200
+    assert response.get_json() == {"sessions": []}
+
+
+def test_assurance_session_list_includes_only_receiptable_sessions(tmp_path, monkeypatch):
+    sessions = tmp_path / "sessions"
+    usable = sessions / "usable-session"
+    usable.mkdir(parents=True)
+    (usable / "usable-session.json").write_text("{}", encoding="utf-8")
+    (usable / "brain_state_usable-session.json").write_text("{}", encoding="utf-8")
+
+    archived = sessions / "archived-session"
+    archived.mkdir()
+    (archived / "archived-session.json").write_text("{}", encoding="utf-8")
+    (archived / "brain_state_archived-session.json").write_text("{}", encoding="utf-8")
+    (archived / ".cortex-archived").write_text("", encoding="utf-8")
+
+    incomplete = sessions / "incomplete-session"
+    incomplete.mkdir()
+    (incomplete / "incomplete-session.json").write_text("{}", encoding="utf-8")
+
+    analyzed = sessions / "analyzed-session"
+    analyzed.mkdir()
+    (analyzed / "analyzed-session.json").write_text("{}", encoding="utf-8")
+    (analyzed / "brain_state_analyzed-session.json").write_text("{}", encoding="utf-8")
+
+    invalid = sessions / "bad!name"
+    invalid.mkdir()
+    (invalid / "bad!name.json").write_text("{}", encoding="utf-8")
+    (invalid / "brain_state_bad!name.json").write_text("{}", encoding="utf-8")
+
+    monkeypatch.setattr(app_module, "TRINETRA_ROOT", str(tmp_path))
+    client = app_module.app.test_client()
+    response = client.get("/api/assurance/sessions")
+    assert response.status_code == 200
+    assert response.get_json() == {"sessions": ["analyzed-session", "usable-session"]}
+
+    saved = client.get("/api/sessions")
+    assert saved.status_code == 200
+    assert saved.get_json() == {"sessions": ["analyzed-session", "incomplete-session", "usable-session"]}
 
 
 def test_receipt_api_requires_intact_chain_and_compares_current_evidence(tmp_path, monkeypatch):

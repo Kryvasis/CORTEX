@@ -11,6 +11,12 @@ React UI  ->  Flask bridge (bridge/app.py)  ->  subprocess ->  trinetra CLI (jav
 
 All execution, scoring (`TrinetraComplianceScorer`), narrative validation (`TrinetraNarrativeGenerator`), and report assembly (`TrinetraAuditReportBuilder`) remain in Java. The bridge never writes to, caches, or recomputes `brain_state.json`, chain hashes, or scores.
 
+## Optional SBC and advisory routes
+
+`TRINETRA_SBC_ENABLED` defaults to false; optional `/api/sbc/*` routes then return `404`. When enabled, `bridge/sbc_relay.py` dials the Debian SBC with pinned client-certificate mTLS and calls Flask only from the loopback boundary. `bridge/sbc_protocol.py` stages redacted scan state and validates signed bundles; `bridge/sbc_api.py` performs per-file ingest through the unchanged Java helper with `sbc_device` provenance. The React view at `/sbc-device` is read-only and never pairs, selects or ingests.
+
+`bridge/evidence_graph.py` exposes `GET /api/session/<name>/evidence-graph?format=json|mermaid|dot` as a derived view with `X-Cortex-Graph-Sha256`; it does not change the chain or receipt. `bridge/assistant_api.py` proxies a loopback-only OpenCode service to the deny-all `cortex-guide` agent and never sends the server-side token to the browser.
+
 ## Requirements
 
 - Python 3.10+
@@ -49,7 +55,7 @@ Do **not** hardcode paths — use env or `bridge/config.py`.
 make compile
 
 # Dev server (auto-reload off, single source of truth)
-TRINETRA_ROOT=/home/kali/Desktop/Trinetra TRINETRA_BIN=/home/kali/Desktop/Trinetra/trinetra \
+TRINETRA_ROOT=/path/to/Cortex TRINETRA_BIN=/path/to/Cortex/trinetra \
   python3 -m bridge.app
 # or
 python3 bridge/app.py

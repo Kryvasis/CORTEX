@@ -126,13 +126,5 @@
   {
     "text": "set system login idle-timeout 10",
     "label": "V-071"
-  },
-  {
-    "text": "my-unique-train-feature-2326",
-    "label": "Custom Training Test"
-  },
-  {
-    "text": "my-unique-train-feature-2326.*",
-    "label": "Custom Training Test"
   }
 ]

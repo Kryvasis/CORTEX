@@ -1,0 +1,28 @@
+{
+  "schema": "cortex.synthetic-regression-result.v1",
+  "generated_at": "2026-11-27T17:57:14.570969Z",
+  "corpus_sha256": "f5ba5222241eb3c1e9fdcb349a0e95e648d8d493aa8d58910bc74e53de29abb0",
+  "observations": 21,
+  "vendors": [
+    "Cisco",
+    "FortiOS",
+    "Juniper"
+  ],
+  "controls": 6,
+  "reviewers": 1,
+  "fail_detection": {
+    "true_positive": 6,
+    "true_negative": 15,
+    "false_positive": 0,
+    "false_negative": 0,
+    "synthetic_precision_agreement": 1.0,
+    "synthetic_recall_agreement": 1.0,
+    "synthetic_false_positive_rate": 0.0,
+    "synthetic_false_negative_rate": 0.0
+  },
+  "notice": "These metrics compare the evaluator with its own synthetic rule-contract labels. They are regression agreement, not product accuracy, precision, recall, certification, or expert validation. validation/results.json is reserved for an independent corpus.",
+  "exact_verdict_agreement": 1.0,
+  "claim_scope": "synthetic_regression_consistency_not_accuracy",
+  "label_source": "rule_regression_fixture_not_expert_review",
+  "expert_reviewed": false
+}

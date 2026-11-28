@@ -8,7 +8,7 @@
 ## Setup (do before judges arrive)
 
 ```bash
-cd /home/kali/Desktop/Trinetra
+cd /path/to/Cortex
 make start
 ```
 
@@ -18,28 +18,27 @@ Open **http://127.0.0.1:5000** in the browser.
 
 ## Step 1 — Upload a Device Config (1.5 min)
 
-1. Click **Upload** in the nav bar.
-2. Fill in:
-   - **Session Name:** `demo-judge`
-   - **Device ID:** `cisco-lab-01` *(ignored in bulk — derived from filename, see step 1b)*
-   - **Vendor:** Auto-detect
-3. In the **Distinct Hardware Fields** card (optional, per PS Deliverable 4), fill:
-   - **Serial Number:** `FTX999`
-   - **Hardware Model:** `C9300`
-   - **OS Version:** `IOS XE 17.6.5` — *or leave blank: the system auto-detects OS version from the config header (`Cisco IOS XE Software, Version 17.6.5` in `cisco-lab-01.txt`; `JUNOS 20.4R3-S2.4` in `juniper-lab-01.txt`) and stores it as a distinct `os_version` field visible in every report.*
-4. Under **Config File(s) — bulk supported**, click **File Upload**, select `demo/sample_configs/cisco-lab-01.txt`.
-5. Click **Run Compliance Scan**.
+1. Click **Upload & collect** in the nav bar.
+2. In the **Assessment context** column, fill in:
+   - **Session name:** `demo-judge`
+   - **Device ID:** `cisco-lab-01` *(derived from filenames in bulk, see step 1b)*
+3. In the **Parser** column choose **Auto-detect**. Open the optional **Device details** disclosure:
+   - **Serial number:** `FTX999`
+   - **Hardware model:** `C9300`
+   - **OS version:** `IOS XE 17.6.5` — *or leave blank: the system auto-detects OS version from the config header (`Cisco IOS XE Software, Version 17.6.5` in `cisco-lab-01.txt`; `JUNOS 20.4R3-S2.4` in `juniper-lab-01.txt`) and stores it as a distinct `os_version` field visible in every report.*
+4. In the **Evidence source** column choose **File Upload**, select `demo/sample_configs/cisco-lab-01.txt`.
+5. Click **Run compliance scan**.
 6. **Show:** Processing spinner appears, then scan results card shows pass/fail/unrecognized counts.
 
 **What to say:** *"Cortex ingests the config file, records vendor and device evidence, and evaluates deterministic checks without requiring live SSH. Hardware and OS fields remain distinct, and uncertain evidence remains visible instead of becoming a fabricated pass."*
 
 ## Step 1b — Bulk Upload (1 min) — per-file status, same session
 
-1. Keep **Session Name:** `demo-judge` (same session accumulates devices).
-2. Under **Config File(s)**, click **File Upload** again and **select multiple files** in one action: `demo/sample_configs/cisco-lab-01.txt` + `demo/sample_configs/juniper-lab-01.txt` (or use Ctrl/Cmd-click). The helper text confirms `Bulk mode: 2 devices, each filename → device ID`.
-3. Click **Run Bulk Compliance Scan (2 files)**.
+1. Keep **Session name:** `demo-judge` (same session accumulates devices).
+2. In **Evidence source**, choose **File Upload** again and **select multiple files** in one action: `demo/sample_configs/cisco-lab-01.txt` + `demo/sample_configs/juniper-lab-01.txt` (or use Ctrl/Cmd-click). The helper text confirms `2 files selected. Each filename becomes a device ID`.
+3. Click **Scan 2 files**.
 4. **Show:** The **Bulk Scan Results (per-file)** table appears below the form and updates live: each row `File / Device` shows `pending → uploading` (spinner) `→ success` (`3 passed, 0 failed, 1 unrecognized`) or `failed`. This is the sequential-bucket upload reusing the proven single-file endpoint (`bridge/app.py:450`, `UploadView.jsx:119`).
-5. Click **View Session Devices** → verify 2 rows `cisco-lab-01` / `juniper-lab-01` each with Vendor, Ingestion `config_upload`, `Hardware/OS` columns.
+5. Click **Session devices** → verify 2 rows `cisco-lab-01` / `juniper-lab-01` each with Vendor, Ingestion `config_upload`, `Hardware/OS` columns.
 
 **What to say:** *"Bulk is one click — each filename becomes a device ID, each file gets its own Vendor auto-detect and chain entry, all in the same session. Per-file badges make failures obvious without losing the session."*
 
@@ -53,9 +52,9 @@ Open **http://127.0.0.1:5000** in the browser.
    - **Username:** `admin` / **Password:** `••••` (or paste PEM key; credentials are masked, never persisted — see `bridge/live_fetcher.py:84` `RejectPolicy`)
    - **Device ID:** `live-01` / **Vendor:** Auto-detect
    - Or choose **Configuration URL** (`URL`): `https://example.com/config` with optional `Authorization: Bearer …` (requires `https`, private RFC1918 URLs like `http://10.0.0.1/` are blocked → `400`)
-3. Click **Collect & Scan**.
+3. Click **Collect & scan**.
 4. **Show:** Same **Scan Results** card (`passed/failed/unrecognized`) and same **Session Devices** row, but `Ingestion` now shows `live_fetch` (`bridge/app.py:551` → same `TrinetraConfigIngestor.ingest(..., live_fetch)` `src/TrinetraConfigIngestor.java:118`, `src/TrinetraSession.java:771` `device_ingestion`).
-5. Click **View Session Devices** → verify `live-01 | Cisco | live_fetch` vs `cisco-lab-01 | Cisco | config_upload` in the same session; **Download PDF** and **Results** both include the live device with identical evidence columns plus `Ingestion` column.
+5. Click **Session devices** → verify `live-01 | Cisco | live_fetch` vs `cisco-lab-01 | Cisco | config_upload` in the same session; **Download PDF** and **Results** both include the live device with identical evidence columns plus `Ingestion` column.
 
 **What to say:** *“Same pipeline — file or live, it’s one `ingest` function. Live is thin retrieval only: SSH `known_hosts` strict, URL blocks private/SSRF and strips creds on redirect (`bridge/live_fetcher.py:136`), 1 MB cap. Credentials exist for one request and never touch disk or the report.”*
 
@@ -114,10 +113,10 @@ Open **http://127.0.0.1:5000** in the browser.
 
 ---
 
-## Step 6 — Download PDF Report (1 min)
+## Step 6 — Download PDF report (1 min)
 
 1. Click **Results** in the nav, load `demo-judge`.
-2. Click **Download PDF Report** (or the filtered `Download PDF Report (CIS,STIG)` link if you demoed filtering).
+2. Click **Download PDF** (or the filtered PDF link for the applied framework scope if you demoed filtering).
 3. **Show:** PDF opens in new tab (ReportLab `landscape(letter)` `bridge/app.py:786`) with:
    - Session metadata (name, target, timestamp)
    - Per-framework compliance tables (respects the `?frameworks=` filter if used)
@@ -133,7 +132,7 @@ Open **http://127.0.0.1:5000** in the browser.
 ## Step 7 — System Health (30 sec)
 
 1. Click **System** in the nav bar.
-2. Click **Run trinetra -doctor**.
+2. Click **Run system diagnostics**.
 3. **Show:** Test definition count (124), session validation status, AI integration status.
 
 **What to say:** *"The doctor command validates the entire pipeline — test definitions, session integrity, and AI connectivity — in one shot."*
@@ -146,7 +145,7 @@ Open **http://127.0.0.1:5000** in the browser.
 
 1. In a terminal (keep the UI visible), run the tamper regression check against a disposable copy of `demo-judge`:
 ```bash
-cd /home/kali/Desktop/Trinetra
+cd /path/to/Cortex
 # Back up, flip one verdict in the hash-chained log, verify:
 cp sessions/demo-judge/brain_state_demo-judge.json /tmp/brain_backup.json
 python3 - <<'EOF'
@@ -157,7 +156,7 @@ d['normalized_results'][0]['normalized_result'] = 'pass' if d['normalized_result
 json.dump(d, open(p, 'w'), indent=2)
 print('altered entry 0 ->', d['normalized_results'][0]['normalized_result'])
 EOF
-java -Dtrinetra.root=/home/kali/Desktop/Trinetra -cp "out:lib/*" TrinetraBridgeHelper status demo-judge | python3 -c "import json,sys; print(json.load(sys.stdin)['chain']['detail'])"
+java -Dtrinetra.root="$PWD" -cp "out:lib/*" TrinetraBridgeHelper status demo-judge | python3 -c "import json,sys; print(json.load(sys.stdin)['chain']['detail'])"
 ```
 2. **Show:** `entry hash mismatch (expected …, stored …)` in the terminal, then reload **Results** for `demo-judge` — the integrity banner reads *"Evidence integrity check failed … Treat these historical records as untrusted"* and the PDF appendix states `Status: BROKEN`.
 3. Restore immediately: `cp /tmp/brain_backup.json sessions/demo-judge/brain_state_demo-judge.json`, reload Results to show `INTACT` again.
@@ -166,19 +165,44 @@ java -Dtrinetra.root=/home/kali/Desktop/Trinetra -cp "out:lib/*" TrinetraBridgeH
 
 ---
 
+## Step 9 — Detached receipt verification (1 min)
+
+1. Export the generated receipt and verify it outside the Flask process:
+
+```bash
+cd /path/to/Cortex
+.venv/bin/python - <<'PY'
+import json, urllib.request
+url = 'http://127.0.0.1:5000/api/session/demo-judge/integrity-receipt'
+with urllib.request.urlopen(url) as response:
+    receipt = json.load(response)['receipt']
+with open('/tmp/cortex-receipt.json', 'w', encoding='utf-8') as handle:
+    json.dump(receipt, handle, indent=2)
+print('receipt exported')
+PY
+.venv/bin/python tools/verify_receipt.py /tmp/cortex-receipt.json \
+  --evidence sessions/demo-judge/brain_state_demo-judge.json --json
+```
+
+2. **Show:** `valid: true`, `signature_valid: true`, `evidence_matches: true`, `chain_intact: true`, `external_anchor_verified: false`, exit code `0`. Alter one signed field and rerun to show exit code `1`.
+
+**What to say:** *"This verifier does not trust the server's own verdict. It re-checks the signature and chain and will say plainly when no external anchor exists. It is an independent check, not an independent ledger."*
+
+---
+
 ## Known Rough Edges (avoid during live demo)
 
 - **Empty config upload:** The bridge returns a clear error, but the React UI shows it as a toast. Don't upload an empty file.
 - **Session name conflicts:** If the session already exists, the upload silently continues (409 is handled). This is fine — don't re-create sessions mid-demo.
 - **Bridge timeout:** Config ingestion can take 10–30 seconds for large configs. The spinner handles this, but avoid uploading very large files (>1000 lines) during the demo.
-- **Flask fallback at :5000:** If a judge navigates to `localhost:5000` directly, they'll see the plain HTML page. This is the working fallback — not broken, just unbranded.
+- **Recovery fallback:** `http://127.0.0.1:5000/` serves the React workspace. If it cannot load, open `http://127.0.0.1:5000/ui` for the sanitized plain-HTML fallback.
 
 ---
 
 ## Quick Recovery
 
 If anything goes wrong:
-1. **React page won't load:** Fall back to `localhost:5000` (Flask HTML page).
+1. **React page won't load:** Fall back to `http://127.0.0.1:5000/ui` (sanitized Flask HTML page).
 2. **Bridge down:** `python3 -m bridge.app` from project root.
 3. **Java not compiled:** `make compile` from project root.
 4. **Session corrupted:** `rm -rf sessions/demo-judge` and start from Step 1.

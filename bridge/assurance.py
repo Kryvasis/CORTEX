@@ -155,9 +155,9 @@ def capability_report(root: str) -> dict[str, Any]:
             "notice": "Every manifest control is accounted for. Unsupported upload outcomes are not passes or failures.",
         },
         "vendors": [
-            {"vendor": "Cisco IOS XE", "semantic_depth": "extended", "validation": "repository regression suite", "production_validated": False},
-            {"vendor": "Juniper JunOS", "semantic_depth": "baseline", "validation": "repository regression suite", "production_validated": False},
-            {"vendor": "FortiOS", "semantic_depth": "baseline", "validation": "synthetic fixtures", "production_validated": False},
+            {"vendor": "Cisco IOS XE", "semantic_depth": "extended", "observation_scope": "line-scoped Cisco IOS text observations; informational", "validation": "repository regression suite and synthetic fixture contract", "production_validated": False},
+            {"vendor": "Juniper JunOS", "semantic_depth": "baseline", "observation_scope": "line-scoped set-style text observations with last-wins handling; informational", "validation": "repository regression suite and synthetic fixture contract", "production_validated": False},
+            {"vendor": "FortiOS", "semantic_depth": "baseline", "observation_scope": "block-scoped text observations with last-wins handling; informational", "validation": "synthetic fixture contract", "production_validated": False},
             {"vendor": "PAN-OS", "semantic_depth": "baseline", "validation": "synthetic fixtures", "production_validated": False},
             {"vendor": "SONiC / AWS / Generic", "semantic_depth": "experimental", "validation": "not independently validated", "production_validated": False},
         ],
@@ -170,9 +170,19 @@ def capability_report(root: str) -> dict[str, Any]:
             "validation_contract": "validation/README.md",
             "notice": "Repository tests verify behavior, not expert-labelled cybersecurity accuracy. No accuracy percentage is claimed.",
         },
+        "synthetic_regression": {
+            "corpus": "validation/synthetic-regression-observations.jsonl",
+            "checker": "tools/check_synthetic_regression.py",
+            "observations": 21,
+            "vendors": ["Cisco", "FortiOS", "Juniper"],
+            "status": "synthetic_rule_contract_consistency_only",
+            "expert_reviewed": False,
+            "notice": "Consistency with pinned test expectations is not product accuracy or independent validation.",
+        },
         "claims": {
             "scoring": "Deterministic mapped-check pass rate; not certification.",
             "ai": "Advisory suggestions require human review; deterministic rules remain authoritative.",
             "integrity": "Local hash chain and local Ed25519 receipt; not independently anchored blockchain proof.",
+            "detached_verifier": "tools/verify_receipt.py checks signatures and evidence outside the Flask app; it is not a ledger anchor.",
         },
     }

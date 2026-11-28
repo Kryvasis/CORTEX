@@ -539,104 +539,41 @@ export default function UploadView({ api, toast }) {
         <p className="field-help">Only collect from systems you are authorized to assess. Switching sources clears collection credentials and website results; download your report before switching.</p>
       </fieldset>
 
-      {isWebsite ? <WebsiteView api={api} toast={toast} onBusyChange={setWebsiteBusy} /> : <form onSubmit={handleSubmit} noValidate>
-        <div className="grid-2">
+      {isWebsite ? <WebsiteView api={api} toast={toast} onBusyChange={setWebsiteBusy} /> : <form onSubmit={handleSubmit} noValidate className="collect-form">
+        <div className="collect-primary">
+          <section className="form-section" aria-labelledby="evidence-heading">
+            <h2 className="collect-section-title" id="evidence-heading">Evidence source<span>Configuration files, pasted text, or an authorized target.</span></h2>
+            {inputMode === 'file' ? (
           <div className="form-group">
-            <label htmlFor="upload-session">Session Name</label>
+            <label htmlFor="upload-files">Configuration files</label>
             <input
-              id="upload-session"
-              type="text"
-              value={session}
-              onChange={e => { setSession(e.target.value); setErrors(prev => ({ ...prev, session: null })) }}
-              placeholder="e.g. demo, prod-audit-01"
-            />
-            {errors.session && <div style={{ color: 'var(--red)', fontSize: 12, marginTop: 4 }}>{errors.session}</div>}
-          </div>
-          <div className="form-group">
-            <label htmlFor="upload-device">Device ID {isBulk && <span style={{ fontWeight: 400, color: 'var(--text-dim)' }}>(auto-derived from filenames in bulk)</span>}</label>
-            <input
-              id="upload-device"
-              type="text"
-              value={deviceId}
-              onChange={e => { setDeviceId(e.target.value); setErrors(prev => ({ ...prev, deviceId: null })) }}
-              placeholder={isBulk ? 'ignored in bulk — derived from filename' : 'e.g. cisco-01, 10.0.0.1'}
-              disabled={isBulk}
-              style={isBulk ? { opacity: 0.6 } : undefined}
-            />
-            {errors.deviceId && <div style={{ color: 'var(--red)', fontSize: 12, marginTop: 4 }}>{errors.deviceId}</div>}
-          </div>
-        </div>
-
-        <fieldset className="form-group choice-fieldset">
-          <legend>Vendor</legend>
-          <div className="vendor-options">
-            {VENDORS.map(v => (
-              <label className={`vendor-option${vendor === v ? ' is-selected' : ''}`} key={v}>
-                <input
-                  type="radio"
-                  name="vendor"
-                  value={v}
-                  checked={vendor === v}
-                  onChange={e => setVendor(e.target.value)}
-                />
-                <span className="choice-control" aria-hidden="true" />
-                <span className="vendor-name">{v}</span>
-              </label>
-            ))}
-          </div>
-          <p className="field-help">Use auto-detect unless the configuration source is already known.</p>
-        </fieldset>
-
-        <details className="hardware-details" open={Boolean(errors.serialNumber || errors.hardwareModel || errors.osVersion) || undefined}>
-          <summary>Hardware details <span>Optional · serial number, model and OS version</span></summary>
-          <div className="grid-2">
-            <div className="form-group">
-              <label htmlFor="hardware-serial">Serial Number</label>
-              <input id="hardware-serial" type="text" value={serialNumber} onChange={e => { setSerialNumber(e.target.value); setErrors(prev => ({ ...prev, serialNumber: null })) }} placeholder="e.g. FTX12345678" />
-              {errors.serialNumber && <div style={{ color: 'var(--red)', fontSize: 12, marginTop: 4 }}>{errors.serialNumber}</div>}
-            </div>
-            <div className="form-group">
-              <label htmlFor="hardware-model">Hardware Model</label>
-              <input id="hardware-model" type="text" value={hardwareModel} onChange={e => { setHardwareModel(e.target.value); setErrors(prev => ({ ...prev, hardwareModel: null })) }} placeholder="e.g. C9300-48P, SRX345" />
-              {errors.hardwareModel && <div style={{ color: 'var(--red)', fontSize: 12, marginTop: 4 }}>{errors.hardwareModel}</div>}
-            </div>
-          </div>
-          <div className="form-group">
-            <label htmlFor="hardware-os">OS Version {osVersion === '' && <span style={{ fontWeight: 400, color: 'var(--text-dim)' }}>(auto-detected from config header if blank — IOS XE / NX-OS / JUNOS)</span>}</label>
-            <input id="hardware-os" type="text" value={osVersion} onChange={e => { setOsVersion(e.target.value); setErrors(prev => ({ ...prev, osVersion: null })) }} placeholder="e.g. IOS XE 17.6.5 or blank for auto-detect" />
-            {errors.osVersion && <div style={{ color: 'var(--red)', fontSize: 12, marginTop: 4 }}>{errors.osVersion}</div>}
-          </div>
-        </details>
-
-        {inputMode === 'file' ? (
-          <div className="form-group">
-            <label>Config File(s) — bulk supported (select multiple)</label>
-            <input
+              id="upload-files"
               type="file"
               onChange={handleFilesChange}
               accept=".txt,.cfg,.conf,.log,.xml,.json,.csv"
               multiple
             />
             {files.length > 0 && (
-              <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 6 }}>
-                Selected: {files.map(f => `${f.name} (${(f.size / 1024).toFixed(1)} KB)`).join(', ')}
-                {files.length > 1 && <span style={{ marginLeft: 8, color: 'var(--accent)' }}>Bulk mode: {files.length} devices, each filename → device ID, sequential ingestion with per-file status below.</span>}
+              <div className="file-note">
+                {files.length === 1
+                  ? `Selected: ${files[0].name} (${(files[0].size / 1024).toFixed(1)} KB)`
+                  : <><strong>{files.length} files selected.</strong> Each filename becomes a device ID; results appear below.</>}
               </div>
             )}
-            {errors.config && <div style={{ color: 'var(--red)', fontSize: 12, marginTop: 4 }}>{errors.config}</div>}
+            {errors.config && <div className="field-error">{errors.config}</div>}
           </div>
         ) : inputMode === 'text' ? (
           <div className="form-group">
-            <label>Configuration Content</label>
+            <label htmlFor="upload-config">Configuration content</label>
             <textarea
-              className="resize-none"
+              id="upload-config"
               value={configText}
               onChange={e => { setConfigText(e.target.value); setErrors(prev => ({ ...prev, config: null })) }}
               rows={10}
               placeholder={`hostname R1\nenable secret 5 $1$...\nline vty 0 4\n no exec-timeout\n logging synchronous\n exit`}
               style={{ fontFamily: 'var(--mono)', fontSize: 13 }}
             />
-            {errors.config && <div style={{ color: 'var(--red)', fontSize: 12, marginTop: 4 }}>{errors.config}</div>}
+            {errors.config && <div className="field-error">{errors.config}</div>}
           </div>
         ) : (
           <section className="fetch-panel" aria-labelledby="fetch-heading">
@@ -741,54 +678,113 @@ export default function UploadView({ api, toast }) {
           </section>
         )}
 
-        <button type="submit" className="btn-primary" disabled={!canSubmit} style={{ marginTop: 8 }}>
-          {loading ? <><Spinner size={14} /> {isBulk ? `Uploading bulk (${bulkResults.filter(r=>r.status==='success').length}/${files.length})...` : inputMode === 'fetch' ? 'Collecting & scanning...' : 'Processing...'} </> : isBulk ? `Run Bulk Compliance Scan (${files.length} files)` : inputMode === 'fetch' ? 'Collect & Scan' : 'Run Compliance Scan'}
-        </button>
+          </section>
+        </div>
+
+        <div className="collect-secondary">
+          <section className="form-section" aria-labelledby="context-heading">
+            <h2 className="collect-section-title" id="context-heading">Assessment context<span>Where this evidence belongs.</span></h2>
+            <div className="form-group">
+              <label htmlFor="upload-session">Session name</label>
+              <input
+                id="upload-session"
+                type="text"
+                value={session}
+                onChange={e => { setSession(e.target.value); setErrors(prev => ({ ...prev, session: null })) }}
+                placeholder="e.g. demo, prod-audit-01"
+                aria-invalid={Boolean(errors.session)}
+              />
+              {errors.session && <div className="field-error">{errors.session}</div>}
+            </div>
+            <div className="form-group">
+              <label htmlFor="upload-device">Device ID {isBulk && <span className="field-help">(derived from filenames in bulk)</span>}</label>
+              <input
+                id="upload-device"
+                type="text"
+                value={deviceId}
+                onChange={e => { setDeviceId(e.target.value); setErrors(prev => ({ ...prev, deviceId: null })) }}
+                placeholder={isBulk ? 'Derived from each filename' : 'e.g. cisco-01, 10.0.0.1'}
+                disabled={isBulk}
+                aria-invalid={Boolean(errors.deviceId)}
+              />
+              {errors.deviceId && <div className="field-error">{errors.deviceId}</div>}
+            </div>
+          </section>
+
+          <section className="form-section" aria-labelledby="parser-heading">
+            <h2 className="collect-section-title" id="parser-heading">Parser<span>Auto-detect works for most exports.</span></h2>
+            <div role="group" aria-label="Vendor">
+              <div className="vendor-options">
+                {VENDORS.map(v => (
+                  <label className={`vendor-option${vendor === v ? ' is-selected' : ''}`} key={v}>
+                    <input
+                      type="radio"
+                      name="vendor"
+                      value={v}
+                      checked={vendor === v}
+                      onChange={e => setVendor(e.target.value)}
+                    />
+                    <span className="choice-control" aria-hidden="true" />
+                    <span className="vendor-name">{v}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          <details className="hardware-details advanced-fields" open={Boolean(errors.serialNumber || errors.hardwareModel || errors.osVersion) || undefined}>
+            <summary>Device details <span className="field-help">Optional</span></summary>
+            <div className="form-group">
+              <label htmlFor="hardware-serial">Serial number</label>
+              <input id="hardware-serial" type="text" value={serialNumber} onChange={e => { setSerialNumber(e.target.value); setErrors(prev => ({ ...prev, serialNumber: null })) }} placeholder="e.g. FTX12345678" />
+              {errors.serialNumber && <div className="field-error">{errors.serialNumber}</div>}
+            </div>
+            <div className="form-group">
+              <label htmlFor="hardware-model">Hardware model</label>
+              <input id="hardware-model" type="text" value={hardwareModel} onChange={e => { setHardwareModel(e.target.value); setErrors(prev => ({ ...prev, hardwareModel: null })) }} placeholder="e.g. C9300-48P, SRX345" />
+              {errors.hardwareModel && <div className="field-error">{errors.hardwareModel}</div>}
+            </div>
+            <div className="form-group">
+              <label htmlFor="hardware-os">OS version</label>
+              <input id="hardware-os" type="text" value={osVersion} onChange={e => { setOsVersion(e.target.value); setErrors(prev => ({ ...prev, osVersion: null })) }} placeholder="Blank detects from config header" />
+              {errors.osVersion && <div className="field-error">{errors.osVersion}</div>}
+            </div>
+          </details>
+
+          <div className="collect-actions">
+            <button type="submit" className="btn-primary" disabled={!canSubmit}>
+              {loading ? <><Spinner size={14} /> {isBulk ? `Uploading ${bulkResults.filter(r => r.status === 'success').length}/${files.length}` : inputMode === 'fetch' ? 'Collecting & scanning…' : 'Processing…'} </> : isBulk ? `Scan ${files.length} files` : inputMode === 'fetch' ? 'Collect & scan' : 'Run compliance scan'}
+            </button>
+            <p>Only assess systems you are authorized to collect from.</p>
+          </div>
+        </div>
       </form>}
 
       {hasResults && (
-        <div className="card" style={{ marginTop: 24 }}>
-          <h2 style={{ fontSize: 18, fontWeight: 600, marginBottom: 16 }}>{isBulk || bulkResults.length > 1 ? 'Bulk Scan Results (per-file)' : 'Scan Results'}</h2>
+        <section className="card scan-results" aria-labelledby="scan-results-heading">
+          <h2 className="collect-section-title" id="scan-results-heading">{isBulk || bulkResults.length > 1 ? 'Bulk scan results' : 'Scan results'}<span>What the supplied evidence supports so far.</span></h2>
           {bulkResults.length === 1 && bulkResults[0].data ? (
-            <div className="stat-grid">
-              <div className="stat-card">
-                <div className="stat-value" style={{ color: 'var(--green)' }}>{bulkResults[0].data.passed}</div>
-                <div className="stat-label">Passed</div>
-              </div>
-              <div className="stat-card">
-                <div className="stat-value" style={{ color: 'var(--red)' }}>{bulkResults[0].data.failed}</div>
-                <div className="stat-label">Failed</div>
-              </div>
-              <div className="stat-card">
-                <div className="stat-value">{bulkResults[0].data.total_checks}</div>
-                <div className="stat-label">Total checks · {Math.max(0, bulkResults[0].data.total_checks - bulkResults[0].data.passed - bulkResults[0].data.failed)} unresolved</div>
-              </div>
-              <div className="stat-card">
-                <div className="stat-value" style={{ color: 'var(--yellow)' }}>{bulkResults[0].data.unrecognized_count}</div>
-                <div className="stat-label">Unrecognized</div>
-              </div>
+            <div className="results-grid">
+              <div className="stat-card"><div className="stat-value" style={{ color: 'var(--green)' }}>{bulkResults[0].data.passed}</div><div className="stat-label">Passed</div></div>
+              <div className="stat-card"><div className="stat-value" style={{ color: 'var(--red)' }}>{bulkResults[0].data.failed}</div><div className="stat-label">Failed</div></div>
+              <div className="stat-card"><div className="stat-value">{bulkResults[0].data.total_checks}</div><div className="stat-label">{Math.max(0, bulkResults[0].data.total_checks - bulkResults[0].data.passed - bulkResults[0].data.failed)} unresolved of total checks</div></div>
+              <div className="stat-card"><div className="stat-value" style={{ color: 'var(--accent)' }}>{bulkResults[0].data.unrecognized_count}</div><div className="stat-label">Unrecognized</div></div>
             </div>
           ) : (
             <div className="table-wrap">
               <table>
-                <thead>
-                  <tr>
-                    <th>File / Device</th>
-                    <th>Status</th>
-                    <th>Details</th>
-                  </tr>
-                </thead>
+                <thead><tr><th scope="col">File / device</th><th scope="col">Status</th><th scope="col">Details</th></tr></thead>
                 <tbody>
                   {bulkResults.map((r, i) => (
                     <tr key={i}>
-                      <td style={{ fontFamily: 'var(--mono)', fontSize: 12 }}>{r.fileName}<div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{r.deviceId}</div></td>
+                      <td className="mono-cell">{r.fileName}<span className="table-detail">{r.deviceId}</span></td>
                       <td>
-                        {r.status === 'pending' && <span className="badge" style={{ background: '#e5e7eb' }}>pending</span>}
-                        {r.status === 'uploading' && <span className="badge badge-review"><Spinner size={10} /> uploading</span>}
-                        {r.status === 'success' && <span className="badge badge-pass">success</span>}
-                        {r.status === 'error' && <span className="badge badge-fail">failed</span>}
+                        {r.status === 'pending' && <span className="badge">Pending</span>}
+                        {r.status === 'uploading' && <span className="badge badge-review"><Spinner size={10} /> Uploading</span>}
+                        {r.status === 'success' && <span className="badge badge-pass">Success</span>}
+                        {r.status === 'error' && <span className="badge badge-fail">Failed</span>}
                       </td>
-                      <td style={{ fontSize: 12 }}>{r.message}</td>
+                      <td>{r.message}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -796,28 +792,16 @@ export default function UploadView({ api, toast }) {
             </div>
           )}
 
-          <div style={{ display: 'flex', gap: 12, marginTop: 16, flexWrap: 'wrap' }}>
-            <a href={`/results?session=${session.trim()}`} className="btn-primary" style={{ display: 'inline-block' }}>
-              View Detailed Results {successResults.length > 0 ? `(${successResults.length} devices)` : ''}
+          <div className="scan-actions">
+            <a href={`/results?session=${session.trim()}`} className="btn-primary">
+              View detailed results {successResults.length > 0 ? `(${successResults.length} devices)` : ''}
             </a>
-            <a href={`/devices?session=${session.trim()}`} className="btn-secondary" style={{ display: 'inline-block' }}>
-              View Session Devices
-            </a>
-            <a href={`/training?session=${session.trim()}`} className="btn-secondary" style={{ display: 'inline-block' }}>
-              Training View
-            </a>
-            <a
-              href={`${api}/session/${encodeURIComponent(session.trim())}/audit-report/pdf`}
-              className="btn-secondary"
-              style={{ display: 'inline-block' }}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Download PDF
-            </a>
+            <a href={`/devices?session=${session.trim()}`} className="btn-secondary">Session devices</a>
+            <a href={`/training?session=${session.trim()}`} className="btn-secondary">Evidence review</a>
+            <a href={`${api}/session/${encodeURIComponent(session.trim())}/audit-report/pdf`} className="btn-secondary" target="_blank" rel="noopener noreferrer">Download PDF</a>
           </div>
-          {isBulk && <p style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 12 }}>All bulk devices appear in <a href={`/devices?session=${session.trim()}`}>Session Devices</a> dashboard — confirms Prompt 23 dashboard accumulates sequential bulk uploads.</p>}
-        </div>
+          {isBulk && <p className="scan-note">All devices from this batch appear in <a href={`/devices?session=${session.trim()}`}>Session Devices</a>.</p>}
+        </section>
       )}
     </div>
   )

@@ -68,8 +68,13 @@ checks. It is not an exhaustive audit of every vendor rule or dependency.
   Someone controlling both files and execution can alter the trust base.
 - LLM narrative number validation is not factual validation. Review recommendations
   and applicability; do not apply remediation commands automatically.
-- Concurrent mutation and report export are not a transactionally frozen snapshot.
-  Avoid adding evidence while exporting; a future job/snapshot model is recommended.
+- PDF exports persist a canonical, hash-addressed snapshot of the report content and
+  session status before rendering; the snapshot ID and SHA-256 appear in the PDF and
+  response headers. This freezes what was exported, but it is not a transactional
+  lock on concurrent evidence mutation. Avoid adding evidence while exporting; a
+  future job/snapshot model is still recommended.
+- PDF failure responses are deliberately generic. Helper stdout, stderr and tracebacks
+  stay in server logs, not in API responses that could disclose host paths.
 
 ## Verification
 
@@ -85,8 +90,17 @@ was scanned and no session data was migrated.
 Run `.venv/bin/python tests/run_isolated.py` from the WSL repository to compile/run
 all Java suites and bridge tests in a disposable copy. It removes root overrides,
 skips environment files/runtime evidence, and rejects symlinks before testing.
-Verified: 11 Java suites; 96 Python tests passed, one optional PDF-text test skipped
-because pypdf is not installed in the project venv; frontend ESLint and Vite build;
-strict UI audit (zero findings); desktop/mobile intake, validation/private-target
-rejection, cleared credentials, synthetic ingestion and browser console check.
-The generated synthetic PDF was rendered to check column alignment and outcomes.
+Historical result at the time of that review: 11 Java suites; 96 Python tests passed,
+one optional PDF-text test skipped because pypdf was not installed in the project
+venv; frontend ESLint and Vite build; strict UI audit (zero findings); desktop/mobile
+intake, validation/private-target rejection, cleared credentials, synthetic ingestion
+and browser console check. The generated synthetic PDF was rendered to check column
+alignment and outcomes. The final post-hardening run used 15 Java suites and 314
+bridge tests with no skips, plus 47 browser checks; that result is reported in
+`docs/cortex-pitch-guide.html` and `CORTEX_Pitch_Guide.pdf`.
+
+The assurance page now reads `/api/sessions` and `/api/assurance/sessions` before
+offering receipt generation. With no saved evidence it shows an empty state and
+disables signing; stale `?session=` links are cleared before activity polling so
+deleted assessments do not produce raw 404 errors. Previously downloaded receipts
+can still be verified, with the evidence-comparison result reported honestly.

@@ -2,7 +2,7 @@ import { cloneElement, useEffect, useRef, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { IDLE_TIMEOUT, SESSION_EVENT, readSession, validSession, writeSession, sessionSearch } from '../utils/activeSession'
 
-export default function ActiveSession({ children }) {
+export default function ActiveSession({ api, children }) {
   const location = useLocation()
   const navigate = useNavigate()
   const [initial] = useState(readSession)
@@ -11,14 +11,41 @@ export default function ActiveSession({ children }) {
   const [notice, setNotice] = useState(initial?.expired ? 'Session selection expired. Saved assessments have not been deleted.' : '')
   const [generation, setGeneration] = useState(0)
   const [resetDestination, setResetDestination] = useState('')
+  const [savedNames, setSavedNames] = useState(null)
+  const [sessionCheckDone, setSessionCheckDone] = useState(false)
   const lastActivity = useRef(initial?.lastActivity || Date.now())
   const requested = new URLSearchParams(location.search).get('session')
-  const selected = requested === expiredName ? '' : validSession(requested) ? requested : active
+  const requestedMissing = Boolean(sessionCheckDone && savedNames && validSession(requested)
+    && !savedNames.includes(requested) && requested !== expiredName)
+  const selected = requestedMissing || requested === expiredName ? '' : validSession(requested) ? requested : active
   const search = sessionSearch(location.search, selected)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch(`${api}/sessions`, { signal: controller.signal, cache: 'no-store' })
+      .then(async response => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        const data = await response.json()
+        return Array.isArray(data.sessions) ? data.sessions : []
+      })
+      .then(names => { setSavedNames(names); setSessionCheckDone(true) })
+      .catch(error => {
+        if (error.name !== 'AbortError') setSessionCheckDone(true)
+      })
+    return () => controller.abort()
+  }, [api])
 
   useEffect(() => {
     if (resetDestination === location.pathname && !location.search) setResetDestination('')
   }, [resetDestination, location.pathname, location.search])
+
+  useEffect(() => {
+    if (!requestedMissing) return
+    writeSession(requested, Date.now() - IDLE_TIMEOUT)
+    setExpiredName(requested)
+    setActive('')
+    setNotice(`The link points to "${requested}", but that assessment is no longer saved.`)
+  }, [requestedMissing, requested])
 
   useEffect(() => {
     if (selected && selected !== active) {
@@ -33,6 +60,7 @@ export default function ActiveSession({ children }) {
     function choose(event) {
       const name = event.detail
       if (!validSession(name)) return
+      setSavedNames(previous => previous && !previous.includes(name) ? [...previous, name].sort() : previous)
       setExpiredName('')
       setNotice('')
       lastActivity.current = Date.now()
@@ -44,6 +72,7 @@ export default function ActiveSession({ children }) {
 
   useEffect(() => {
     function removed(event) {
+      setSavedNames(previous => previous ? previous.filter(name => name !== event.detail) : previous)
       if (!active || event.detail !== active) return
       writeSession(active, Date.now() - IDLE_TIMEOUT)
       setExpiredName(active)
@@ -88,6 +117,9 @@ export default function ActiveSession({ children }) {
     }
   }, [active, navigate])
 
+  if (validSession(requested) && !sessionCheckDone) {
+    return <div className="container app-main" role="status">Checking saved assessments…</div>
+  }
   if (resetDestination && (location.pathname !== resetDestination || location.search)) return <Navigate to={resetDestination} replace />
   if (search !== location.search) return <Navigate to={{ pathname: location.pathname, search, hash: location.hash }} replace />
 
