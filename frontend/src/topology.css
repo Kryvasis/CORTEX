@@ -86,7 +86,7 @@
   stroke: var(--border-strong);
   stroke-width: 1.5;
   opacity: 0;
-  animation: topo-fade 320ms ease-out forwards;
+  animation: topo-fade 180ms ease-out forwards;
 }
 
 .topo-node {
@@ -247,7 +247,7 @@
   stroke-width: 1;
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
-  animation: onion-draw 640ms ease-out forwards;
+  animation: onion-draw 200ms ease-out forwards;
 }
 
 @keyframes onion-draw {
@@ -258,7 +258,7 @@
   stroke: var(--border-strong);
   stroke-width: 1.5;
   opacity: 0;
-  animation: topo-fade 300ms ease-out forwards;
+  animation: topo-fade 150ms ease-out forwards;
 }
 
 .onion-node {
@@ -272,7 +272,7 @@
   transform-box: fill-box;
   transform-origin: center;
   opacity: 0;
-  animation: topo-pop 220ms var(--ease-out) forwards;
+  animation: topo-pop 180ms var(--ease-out) forwards;
 }
 
 .onion-ring-label {
@@ -318,5 +318,169 @@
   .topology-viewport,
   .onion-viewport {
     border-radius: 8px;
+  }
+}
+
+/* Topology workspace: graph + inspector */
+.topo-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 20px;
+  align-items: start;
+  margin-bottom: 20px;
+}
+
+.topo-inspector {
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+}
+
+.topo-inspector .inspector-id {
+  color: var(--text-dim);
+  margin-bottom: 12px;
+}
+
+.inspector-facts {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.inspector-facts > div {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.inspector-facts dt {
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+.inspector-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.inspector-table td code {
+  overflow-wrap: anywhere;
+}
+
+.topo-legend,
+.topo-devices {
+  margin: 0 0 12px;
+}
+
+.topo-devices ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.topo-devices button {
+  width: 100%;
+  text-align: left;
+}
+
+.onion-overflow ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.onion-overflow button {
+  width: 100%;
+  text-align: left;
+}
+
+/* node states live on the positioning wrapper so the entrance animation
+   (which owns transform/opacity via fill mode) can never cancel them */
+.topo-cell {
+  cursor: pointer;
+}
+
+.topo-cell .topo-frame {
+  fill: var(--surface2);
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+  transition: stroke 160ms, fill 160ms, opacity 160ms;
+}
+
+.topo-cell:hover .topo-frame {
+  stroke: var(--text-dim);
+}
+
+.topo-cell.is-selected .topo-frame {
+  stroke: var(--text);
+  stroke-width: 2.5;
+}
+
+.topo-cell.is-dim {
+  opacity: 0.28;
+}
+
+.topo-cell .topo-glyph {
+  color: var(--text-dim);
+}
+
+.topo-cell.is-selected .topo-glyph {
+  color: var(--text);
+}
+
+.topo-cell.is-match .topo-frame {
+  stroke: var(--accent);
+  stroke-dasharray: 4 3;
+}
+
+.topo-cell:focus-visible {
+  outline: none;
+}
+
+.topo-cell:focus-visible .topo-frame {
+  stroke: var(--focus);
+  stroke-width: 3;
+}
+
+.topo-link {
+  transition: opacity 160ms;
+}
+
+.topo-edge-dim {
+  opacity: 0.12;
+}
+
+.onion-node.is-clickable {
+  cursor: pointer;
+}
+
+.onion-node.is-clickable:hover circle {
+  stroke: var(--text);
+}
+
+.onion-node:focus-visible {
+  outline: none;
+}
+
+.onion-node:focus-visible circle {
+  stroke: var(--focus);
+  stroke-width: 3;
+}
+
+@media (max-width: 1000px) {
+  .topo-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .topo-inspector {
+    position: static;
+    max-height: none;
   }
 }

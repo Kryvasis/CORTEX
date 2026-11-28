@@ -9,6 +9,14 @@
 
 export const RING_CAP = { l1: 12, l2: 8, l3: 14 };
 
+/** Ring labels name the metric each ring actually represents.
+ *  L3 peers are derived from subnet co-membership, never measured reachability. */
+export const RING_META = [
+  { key: 'exposures', label: 'Direct exposures (blast paths)', derived: false },
+  { key: 'subnets', label: 'Reached subnets (blast chains)', derived: false },
+  { key: 'peers', label: 'Co-subnet devices (derived)', derived: true },
+];
+
 function normPaths(raw) {
   if (!Array.isArray(raw)) return [];
   return raw.map(p => {
@@ -52,7 +60,7 @@ export function computeBlastLayers(topo, deviceId, vcode) {
   const nodes = (topo && Array.isArray(topo.nodes)) ? topo.nodes : [];
   const edges = (topo && Array.isArray(topo.edges)) ? topo.edges : [];
   const device = nodes.find(n => n.device_id === deviceId);
-  if (!device) return { error: `Unknown device: ${deviceId}` };
+  if (!device) return { error: `Unknown device: ${deviceId}`, state: 'unknown', core: null, rings: [[], [], []], links: [], totals: null, overflow: null, notice: '' };
   const core = {
     device_id: device.device_id,
     hostname: device.hostname || '',
@@ -60,17 +68,24 @@ export function computeBlastLayers(topo, deviceId, vcode) {
     vcode: vc,
     failing: (device.failed_controls || []).includes(vc),
   };
-  const empty = { core, rings: [[], [], []], links: [], notice: '' };
+  const emptyTotals = { l1: { visible: 0, total: 0 }, l2: { visible: 0, total: 0 }, l3: { visible: 0, total: 0 } };
+  const emptyOverflow = { l1: [], l2: [], l3: [] };
+  const empty = { core, state: 'ok', rings: [[], [], []], links: [], totals: emptyTotals, overflow: emptyOverflow, notice: '' };
   const paths = normPaths(topo && topo.blast_paths && topo.blast_paths[deviceId] && topo.blast_paths[deviceId][vc]);
   if (paths.length === 0) {
-    return { ...empty, notice: `No recorded blast path for ${deviceId} ${vc} — nothing failed through a known exposure, or the finding needs live evidence.` };
+    const hasFails = (device.failed_controls || []).length > 0;
+    return { ...empty,
+      state: hasFails ? 'unavailable' : 'empty',
+      notice: hasFails
+        ? `Impact depth unavailable for ${deviceId} ${vc}: the finding needs live evidence or has no recorded exposure chain. This is not proof the network is safe.`
+        : `${deviceId} has no failing controls — no blast origin is available.` };
   }
   const ifaceSubnet = {};
   for (const f of device.interfaces || []) {
     if (f && f.name && f.subnet) ifaceSubnet[f.name] = f.subnet;
   }
-  // L1: direct exposures
-  const l1 = paths.slice(0, RING_CAP.l1).map((p, i) => ({
+  // L1: direct exposures (full list kept for the overflow control)
+  const fullL1 = paths.map((p, i) => ({
     id: `l1-${i}`,
     label: p.interface || p.acl || 'exposure',
     sub: p.via,
@@ -81,39 +96,44 @@ export function computeBlastLayers(topo, deviceId, vcode) {
     kind: p.acl && !p.interface ? 'acl' : (/sg|security group/i.test(p.interface || '') ? 'sg' : 'interface'),
     subnets: subnetsOfPath(p, ifaceSubnet),
   }));
+  const l1 = fullL1.slice(0, RING_CAP.l1);
   const truncatedL1 = paths.length - l1.length;
-  // L2: unique subnets
+  // L2: unique subnets across ALL paths (overflow kept for the +N control)
   const seen = new Set();
-  const l2 = [];
-  for (const n of l1) {
+  const fullL2 = [];
+  for (const n of fullL1) {
     for (const sn of n.subnets) {
-      if (seen.has(sn) || l2.length >= RING_CAP.l2) continue;
+      if (seen.has(sn)) continue;
       seen.add(sn);
-      l2.push({ id: `l2-${l2.length}`, subnet: sn, internet: sn === '0.0.0.0/0' });
+      fullL2.push({ id: `l2x-${fullL2.length}`, subnet: sn, internet: sn === '0.0.0.0/0' });
     }
   }
+  const l2 = fullL2.slice(0, RING_CAP.l2).map((n, i) => ({ ...n, id: `l2-${i}` }));
   // L3: peers on those subnets + CDP/LLDP neighbors of the core device
+  const totals = { l1: { visible: 0, total: paths.length }, l2: { visible: 0, total: 0 }, l3: { visible: 0, total: 0 } };
+  const _allSubnets = new Set();
+  paths.forEach(pp => subnetsOfPath(pp, ifaceSubnet).forEach(s => _allSubnets.add(s)));
+  totals.l2.total = _allSubnets.size;
   const byId = new Map(nodes.map(n => [n.device_id, n]));
-  const l3 = [];
+  const fullL3 = [];
   const l3Keys = new Set();
+  const l3SeenAll = new Set();
   const pushPeer = (peer) => {
     const key = `dev:${peer.device_id || peer.label}`;
-    if (l3Keys.has(key)) return true; // duplicate, not hidden
-    if (l3.length >= RING_CAP.l3) return false; // genuinely capped
+    if (l3Keys.has(key)) return;
     l3Keys.add(key);
-    l3.push({ id: `l3-${l3.length}`, ...peer });
-    return true;
+    fullL3.push({ id: `l3x-${fullL3.length}`, ...peer });
   };
-  let extraPeers = 0;
-  const realSubnets = l2.filter(s => !s.internet).map(s => s.subnet);
+  const realSubnets = fullL2.filter(s => !s.internet).map(s => s.subnet);
   for (const ed of edges) {
     if (!ed || !ed.subnet || !realSubnets.includes(ed.subnet)) continue;
     const pair = [ed.a, ed.b].filter(Boolean);
     if (!pair.includes(deviceId)) continue;
     for (const peerId of pair) {
       if (peerId === deviceId) continue;
+      l3SeenAll.add(`dev:${peerId}`);
       const pn = byId.get(peerId);
-      if (!pushPeer({
+      pushPeer({
         device_id: peerId,
         label: peerId + (pn && pn.hostname ? ` (${pn.hostname})` : ''),
         via: `shares ${ed.subnet}`,
@@ -124,7 +144,7 @@ export function computeBlastLayers(topo, deviceId, vcode) {
         pass_rate: pn ? pn.pass_rate : -1,
         failed_controls: pn ? (pn.failed_controls || []) : [],
         dashed: false,
-      })) extraPeers++;
+      });
     }
   }
   for (const ed of edges) {
@@ -132,8 +152,9 @@ export function computeBlastLayers(topo, deviceId, vcode) {
     if (ed.a !== deviceId && ed.b !== deviceId) continue;
     const raw = ed.a === deviceId ? ed.b : ed.a;
     if (!raw) continue;
+    l3SeenAll.add(`dev:${raw}`);
     const pn = byId.get(raw);
-    if (!pushPeer({
+    pushPeer({
       device_id: pn ? raw : '',
       label: raw + (pn && pn.hostname ? ` (${pn.hostname})` : '') + (pn ? '' : ' (unresolved)'),
       via: String(ed.via || '').split(' (')[0],
@@ -144,8 +165,14 @@ export function computeBlastLayers(topo, deviceId, vcode) {
       pass_rate: pn ? pn.pass_rate : -1,
       failed_controls: pn ? (pn.failed_controls || []) : [],
       dashed: true,
-    })) extraPeers++;
+    });
   }
+  const l3 = fullL3.slice(0, RING_CAP.l3).map((n, i) => ({ ...n, id: `l3-${i}` }));
+  const extraPeers = fullL3.length - l3.length;
+  totals.l1.visible = l1.length;
+  totals.l2.visible = l2.length;
+  totals.l3.visible = l3.length;
+  totals.l3.total = fullL3.length;
   // links
   const links = [];
   l1.forEach((n, fi) => links.push({ fl: -1, fi: -1, tl: 0, ti: fi, dashed: false }));
@@ -162,10 +189,18 @@ export function computeBlastLayers(topo, deviceId, vcode) {
     }
     links.push({ fl: -1, fi: -1, tl: 2, ti, dashed: n.dashed === true });
   });
+  totals.l1.visible = l1.length;
+  totals.l2.visible = l2.length;
+  totals.l3.visible = l3.length;
+  const overflow = {
+    l1: fullL1.slice(RING_CAP.l1),
+    l2: fullL2.slice(RING_CAP.l2),
+    l3: fullL3.slice(RING_CAP.l3),
+  };
   let notice = '';
   if (truncatedL1 > 0) notice += `Showing ${l1.length} of ${paths.length} direct exposures. `;
   if (extraPeers > 0) notice += `+${extraPeers} more peers hidden. `;
   if (l2.some(s => s.internet)) notice += '0.0.0.0/0 means internet-reachable — no peer enumeration possible. ';
   notice += 'Config-inferred only; not a live reachability proof.';
-  return { core, rings: [l1, l2, l3], links, notice: notice.trim() };
+  return { core, state: 'ok', rings: [l1, l2, l3], links, totals, overflow, notice: notice.trim() };
 }

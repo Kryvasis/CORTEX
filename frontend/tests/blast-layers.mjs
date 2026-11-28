@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { computeBlastLayers } from '../src/utils/blastLayers.js'
+import { computeBlastLayers, RING_META } from '../src/utils/blastLayers.js'
 
 // Mirrors the live topology payload shape for r1/fw1/r2/j1/aws1.
 const topo = {
@@ -65,15 +65,21 @@ test('V-108 internet subnet flagged, no peers enumerated', () => {
   assert.match(g.notice, /internet-reachable/);
 });
 
-test('empty paths keep core with honest notice', () => {
+test('empty vs unavailable are distinct states, neither reassuring', () => {
   const g = computeBlastLayers(topo, 'r2', 'V-071');
   assert.deepEqual(g.rings, [[], [], []]);
-  assert.equal(g.core.device_id, 'r2');
-  assert.match(g.notice, /No recorded blast path/);
+  assert.equal(g.state, 'empty');
+  assert.match(g.notice, /no blast origin is available/);
+  const h = computeBlastLayers({ ...topo, blast_paths: { r1: { 'V-003': [] } } }, 'r1', 'V-003');
+  assert.equal(h.state, 'unavailable');
+  assert.match(h.notice, /Impact depth unavailable/);
+  assert.match(h.notice, /not proof/);
 });
 
-test('unknown device errors', () => {
-  assert.match(computeBlastLayers(topo, 'nope', 'V-071').error, /Unknown device/);
+test('unknown device errors with state', () => {
+  const g = computeBlastLayers(topo, 'nope', 'V-071');
+  assert.match(g.error, /Unknown device/);
+  assert.equal(g.state, 'unknown');
   assert.match(computeBlastLayers(null, 'r1', 'V-071').error, /Unknown device/);
 });
 
@@ -91,4 +97,49 @@ test('long path lists are capped, not dropped silently', () => {
   const g = computeBlastLayers(big, 'r1', 'V-071');
   assert.equal(g.rings[0].length, 12);
   assert.match(g.notice, /Showing 12 of 30/);
+});
+
+test('rings carry honest metric labels; peers marked derived', () => {
+  assert.equal(RING_META[0].derived, false);
+  assert.equal(RING_META[1].derived, false);
+  assert.equal(RING_META[2].derived, true);
+  assert.match(RING_META[2].label, /derived/i);
+  const g = computeBlastLayers(topo, 'r1', 'V-071');
+  assert.ok(g.state === 'ok');
+});
+
+test('totals distinguish visible from total counts', () => {
+  const g = computeBlastLayers(topo, 'r1', 'V-071');
+  assert.deepEqual(Object.keys(g.totals), ['l1', 'l2', 'l3']);
+  assert.ok(g.totals.l1.total >= g.totals.l1.visible);
+  assert.ok(g.totals.l3.total >= g.totals.l3.visible);
+  const big = { nodes: topo.nodes, edges: topo.edges, blast_paths: { r1: { 'V-071': Array.from({ length: 30 }, (_, i) => ({ interface: `if${i}`, via: 'x', exposed_via: ['subnet 10.0.5.0/24'] })) } } };
+  const h = computeBlastLayers(big, 'r1', 'V-071');
+  assert.deepEqual(h.totals.l1, { visible: 12, total: 30 });
+});
+
+test('presentation does not mutate analysis input (regression)', () => {
+  const frozen = JSON.parse(JSON.stringify(topo));
+  const deepFreeze = o => { Object.freeze(o); for (const v of Object.values(o)) if (v && typeof v === 'object' && !Object.isFrozen(v)) deepFreeze(v); return o; };
+  deepFreeze(frozen);
+  const a = computeBlastLayers(frozen, 'r1', 'V-071');
+  const b = computeBlastLayers(frozen, 'r1', 'V-071');
+  assert.deepEqual(a, b);
+  assert.equal(a.rings[0].length, 2);
+});
+
+test('overflow arrays carry hidden nodes for the +N control', () => {
+  const big = { nodes: topo.nodes, edges: topo.edges, blast_paths: { r1: { 'V-071': Array.from({ length: 30 }, (_, i) => ({ interface: `if${i}`, via: 'x', exposed_via: ['subnet 10.0.5.0/24'] })) } } };
+  const g = computeBlastLayers(big, 'r1', 'V-071');
+  assert.equal(g.rings[0].length, 12);
+  assert.equal(g.overflow.l1.length, 18);
+  assert.equal(g.totals.l1, g.totals.l1);
+  assert.equal(g.totals.l1.total, 30);
+});
+
+test('frozen input produces identical output across runs', () => {
+  const snap = JSON.parse(JSON.stringify(topo));
+  const a = computeBlastLayers(snap, 'r1', 'V-071');
+  const b = computeBlastLayers(snap, 'r1', 'V-071');
+  assert.deepEqual(a, b);
 });

@@ -1,4 +1,47 @@
 {
   "_comment": "Governed vendor normalization rules. New entries remain draft until independent regression review activates them.",
-  "entries": []
+  "entries": [
+    {
+      "vendor": "Cisco",
+      "pattern": "(?i)^\\s*ip\\s+ssh\\s+version\\s+2\\s*$",
+      "security_category": "Cryptography",
+      "control_mapping": [
+        "CIS-v8-3.10"
+      ],
+      "remediation": "Keep SSH version 2 and verify key-based authentication.",
+      "added_at": "2026-11-28T16:08:10.320565Z",
+      "added_via": "session:here-we-go",
+      "rule_id": "aa2523eea0134161eae3",
+      "status": "draft",
+      "author": "cortex-ai-autofix",
+      "reviewer": null,
+      "reviewed_at": null,
+      "source_reference": null,
+      "confidence": 0.95,
+      "version": 1,
+      "history": [
+        {
+          "status": "draft",
+          "actor": "cortex-ai-autofix",
+          "at": "2026-11-28T16:08:10.320565Z"
+        }
+      ],
+      "v_code": "V-006",
+      "baseline_field": "management_plane.ssh_version",
+      "value": "2",
+      "origin": "ai-autofix:v1",
+      "reason": "SSH version 2 is explicitly selected.",
+      "priority": 0,
+      "positive_examples": [
+        "ip ssh version 2"
+      ],
+      "negative_examples": [
+        "ip ssh version 1"
+      ],
+      "regression": {
+        "passed": false,
+        "reason": "pending independent activation review"
+      }
+    }
+  ]
 }
