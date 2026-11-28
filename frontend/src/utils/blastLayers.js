@@ -94,7 +94,8 @@ export function computeBlastLayers(topo, deviceId, vcode) {
   const l3Keys = new Set();
   const pushPeer = (peer) => {
     const key = `dev:${peer.device_id || peer.label}`;
-    if (l3Keys.has(key) || l3.length >= RING_CAP.l3) return false;
+    if (l3Keys.has(key)) return true; // duplicate, not hidden
+    if (l3.length >= RING_CAP.l3) return false; // genuinely capped
     l3Keys.add(key);
     l3.push({ id: `l3-${l3.length}`, ...peer });
     return true;
