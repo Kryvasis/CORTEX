@@ -12,14 +12,14 @@ const topo = {
     { device_id: 'aws1', vendor: 'AWS', hostname: 'sg-demo', pass_rate: 0, failed_controls: ['V-108'], interfaces: [{ name: 'eni', ip: '10.0.5.9', mask: '', subnet: '10.0.5.0/24', allowaccess: [] }], acl_count: 0 },
   ],
   edges: [
-    { a: 'r1', b: 'r2', subnet: '10.0.5.0/24', via: 'same-subnet from interface IP/mask (config evidence, not live LLDP)', members: ['r1:Gi0/0', 'r2:Gi0/1'] },
-    { a: 'r1', b: 'fw1', subnet: '10.0.5.0/24', via: 'same-subnet from interface IP/mask (config evidence, not live LLDP)', members: ['r1:Gi0/0', 'fw1:port2'] },
-    { a: 'r1', b: 'ghost', subnet: '', via: 'cdp/lldp neighbor Gi0/1 (config evidence)', members: ['r1:Gi0/1'], unresolved: true },
+    { a: 'r1', b: 'r2', subnet: '10.0.5.0/24', via: 'same-subnet from interface IP/mask (config evidence, not live LLDP)', protocol: 'IPv4', protocol_detail: 'Shared subnet inferred from interface IP/mask', members: ['r1:Gi0/0', 'r2:Gi0/1'] },
+    { a: 'r1', b: 'fw1', subnet: '10.0.5.0/24', via: 'same-subnet from interface IP/mask (config evidence, not live LLDP)', protocol: 'IPv4', protocol_detail: 'Shared subnet inferred from interface IP/mask', members: ['r1:Gi0/0', 'fw1:port2'] },
+    { a: 'r1', b: 'ghost', subnet: '', via: 'cdp/lldp neighbor Gi0/1 (config evidence)', protocol: 'Discovery (CDP/LLDP)', protocol_detail: 'Neighbor ghost advertised in config text', members: ['r1:Gi0/1'], unresolved: true },
   ],
   blast_paths: {
     r1: {
       'V-071': [
-        { interface: 'Gi0/0', acl: '101', rule: 'permit tcp src=any any dst=eq telnet port=telnet', via: 'ACL permit', effect: 'V-071 reachable via 101', evidence: 'L19', exposed_via: ['Gi0/0', 'subnet 10.0.5.0/24'], sensitive: false },
+        { interface: 'Gi0/0', acl: '101', rule: 'permit tcp src=any any dst=eq telnet port=telnet', protocol: 'Telnet / TCP 23', protocol_detail: 'ACL 101 permit tcp port telnet', via: 'ACL permit', effect: 'V-071 reachable via 101', evidence: 'L19', exposed_via: ['Gi0/0', 'subnet 10.0.5.0/24'], sensitive: false },
         { interface: '(global VTY/service)', via: 'global VTY', effect: 'x', evidence: 'L11', exposed_via: ['management-plane'], sensitive: true },
       ],
     },
@@ -45,6 +45,8 @@ test('r1 V-071 builds core, exposures, subnet, peers', () => {
   assert.ok(peers.includes('fw1'));
   assert.ok(g.links.some(l => l.fl === -1 && l.tl === 0));
   assert.ok(g.links.some(l => l.fl === 1 && l.tl === 2));
+  assert.equal(g.rings[0][0].protocol, 'Telnet / TCP 23');
+  assert.ok(g.rings[2].every(p => p.protocol));
 });
 
 test('unresolved CDP neighbor appears dashed in L3', () => {

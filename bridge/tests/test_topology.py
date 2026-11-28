@@ -35,6 +35,11 @@ def test_exact_subnet_and_edge():
     assert len(d["nodes"]) == 2
     assert any(e["subnet"] == "10.0.5.0/24" for e in d["edges"])
     assert any("10.0.5.0/24" in str(n) for n in d["nodes"])
+    assert any(e.get("protocol") == "IPv4" for e in d["edges"])
+    declared = d["protocol_declarations"]
+    assert any(x["protocol"] == "HTTP" for x in declared["r1"])
+    assert any(x["protocol"] == "SSH" for x in declared["r2"])
+    assert any(x["protocol"] == "HTTP" and x["transport"] == "TCP 80" for x in d["protocol_reference"])
 
 def test_acl_permit_path_and_juniper_iface():
     root = _mkroot("blast")
@@ -47,6 +52,9 @@ def test_acl_permit_path_and_juniper_iface():
     paths = d["blast_paths"]["fw1"]["V-071"]
     assert len(paths) >= 1
     assert any("101" in str(p) or "23" in str(p) for p in paths)
+    assert all(p.get("protocol") for p in paths)
+    assert any("23" in str(p.get("protocol_detail", "")) or "23" in str(p.get("protocol", "")) for p in paths)
+    assert any(x["protocol"] == "Telnet" for x in d["protocol_declarations"]["j1"])
 
 def test_different_subnets_no_edge():
     root = _mkroot("nosub")

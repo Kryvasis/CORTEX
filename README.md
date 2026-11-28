@@ -56,7 +56,7 @@ There is no separate SBC device route. The browser sends only a session name and
 
 Optional private GitHub access uses `CORTEX_SBC_GITHUB_TOKEN` or `SBC_GITHUB_TOKEN` in the relay/SBC environment only. Request fields named `token`, `credential`, `password` or `secret` are rejected. Clones are shallow and commit-pinned with hooks, submodules, redirects, extra protocols and credential helpers disabled.
 
-Cortex Guide uses the loopback-only `CORTEX_OPENCODE_URL` (default `http://127.0.0.1:4096`), a 30-second timeout and optional server-side `CORTEX_OPENCODE_TOKEN`. No OpenCode token is sent to the browser. If OpenCode is unavailable, chat fails closed with `503` while assessment, graph and receipt functions remain available. See [docs/SBC-DEVICE-INTEGRATION.md](docs/SBC-DEVICE-INTEGRATION.md) for the full contract.
+Cortex Guide auto-discovers the loopback OpenCode background service from `opencode service status`, or uses an explicit loopback-only `CORTEX_OPENCODE_URL` override (default fallback `http://127.0.0.1:4096`). It authenticates with a server-side `CORTEX_OPENCODE_TOKEN` (Bearer) or, by default, the local service password from `CORTEX_OPENCODE_PASSWORD`, `OPENCODE_PASSWORD` or `~/.config/opencode/service.json` (respecting `XDG_CONFIG_HOME`). Every call has a 30-second timeout and stays on loopback; no token or password is sent to the browser. If OpenCode is unavailable, chat fails closed with `503` while assessment, graph and receipt functions remain available. See [docs/SBC-DEVICE-INTEGRATION.md](docs/SBC-DEVICE-INTEGRATION.md) for the full contract.
 
 ## Architecture
 

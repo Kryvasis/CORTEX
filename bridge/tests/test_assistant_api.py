@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import stat
 from pathlib import Path
@@ -94,12 +95,17 @@ def _make_root(tmp_path: Path) -> Path:
 def _client(tmp_path, monkeypatch):
     root = _make_root(tmp_path)
     monkeypatch.setattr(app_module, "TRINETRA_ROOT", str(root))
+    assistant_api._URL_CACHE.clear()
+    for name in ("CORTEX_OPENCODE_URL", "CORTEX_OPENCODE_TOKEN",
+                 "CORTEX_OPENCODE_PASSWORD", "OPENCODE_PASSWORD"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     return root, app_module.app.test_client()
 
 
 def _stub(monkeypatch, calls, *, agent=True, messages=None, failure=None):
-    def opencode(method, path, payload=None):
-        calls.append((method, path, payload))
+    def opencode(method, path, payload=None, params=None):
+        calls.append((method, path, payload, params))
         if failure is not None and (path, method) in failure:
             raise failure[(path, method)]
         if path == "/api/info":
@@ -109,7 +115,7 @@ def _stub(monkeypatch, calls, *, agent=True, messages=None, failure=None):
         if path == "/api/session" and method == "POST":
             return {"data": {"id": "ses_chat1"}}
         if path.endswith("/message") and method == "GET":
-            return {"data": messages or []}
+            return {"data": messages or [], "cursor": {"next": None}}
         return {"data": {"id": "msg_queued"}}
     monkeypatch.setattr(assistant_api, "_opencode_request", opencode)
 
@@ -204,6 +210,7 @@ def test_session_creation_stores_private_mapping_and_digest(tmp_path, monkeypatc
     assert creation[2] == {
         "title": "Cortex chat-demo",
         "agent": "cortex-guide",
+        "location": {"directory": str(root)},
         "metadata": {"cortex_session": SESSION},
     }
     state = assistant_api.state_path(root)
@@ -295,7 +302,7 @@ def test_message_read_returns_only_assistant_text_after_cursor(tmp_path, monkeyp
     calls.clear()
     after = client.get(f"/api/assistant/message?session={SESSION}&after=msg_a1")
     assert [item["id"] for item in after.get_json()["messages"]] == ["msg_a2", "msg_a3"]
-    assert ("POST", "/api/experimental/session/ses_chat1/wait", None) in calls
+    assert ("POST", "/api/experimental/session/ses_chat1/wait", None, None) in calls
 
 
 def test_expired_session_is_cleared_and_network_errors_are_generic(tmp_path, monkeypatch):
@@ -303,7 +310,7 @@ def test_expired_session_is_cleared_and_network_errors_are_generic(tmp_path, mon
     _stub(monkeypatch, [])
     assert client.post("/api/assistant/session", json={"session": SESSION}).status_code == 200
 
-    def expired(method, path, payload=None):
+    def expired(method, path, payload=None, params=None):
         if path.endswith("/prompt"):
             raise assistant_api.AssistantError(status=404)
         return {"data": {"id": "msg_queued"}}
@@ -315,7 +322,7 @@ def test_expired_session_is_cleared_and_network_errors_are_generic(tmp_path, mon
     _stub(monkeypatch, [])
     assert client.post("/api/assistant/session", json={"session": SESSION}).status_code == 200
 
-    def offline(method, path, payload=None):
+    def offline(method, path, payload=None, params=None):
         raise assistant_api.AssistantError("host /secret/path and token " + TOKEN)
     monkeypatch.setattr(assistant_api, "_opencode_request", offline)
     response = client.get(f"/api/assistant/message?session={SESSION}")
@@ -339,7 +346,7 @@ def test_opencode_base_url_is_loopback_only_and_token_stays_server_side(monkeypa
         captured.update(url=url, headers=kwargs["headers"], timeout=kwargs["timeout"])
         return FakeResponse()
 
-    monkeypatch.setattr(assistant_api.requests, "request", fake_request)
+    monkeypatch.setattr(assistant_api._HTTP, "request", fake_request)
     assistant_api._opencode_request("GET", "/api/info")
     assert captured["url"] == "http://127.0.0.1:4096/api/info"
     assert captured["headers"]["Authorization"] == f"Bearer {TOKEN}"
@@ -350,3 +357,119 @@ def test_opencode_base_url_is_loopback_only_and_token_stays_server_side(monkeypa
         monkeypatch.setenv("CORTEX_OPENCODE_URL", url)
         with pytest.raises(assistant_api.AssistantError):
             assistant_api._opencode_base_url()
+
+
+def test_service_url_is_discovered_from_cli_status_and_cached(tmp_path, monkeypatch):
+    assistant_api._URL_CACHE.clear()
+    monkeypatch.delenv("CORTEX_OPENCODE_URL", raising=False)
+
+    class Completed:
+        stdout = "background service not running\nhttp://127.0.0.1:49374\n"
+
+    runs = []
+    monkeypatch.setattr(assistant_api.shutil, "which", lambda _: "/usr/bin/opencode")
+    monkeypatch.setattr(assistant_api.subprocess, "run",
+                        lambda *args, **kwargs: runs.append(args) or Completed())
+
+    assert assistant_api._opencode_base_url() == "http://127.0.0.1:49374"
+    assert assistant_api._opencode_base_url() == "http://127.0.0.1:49374"
+    assert len(runs) == 1
+
+
+def test_local_service_password_is_used_as_basic_auth(tmp_path, monkeypatch):
+    config = tmp_path / "xdg" / "opencode"
+    config.mkdir(parents=True)
+    (config / "service.json").write_text(json.dumps({"password": "local-only-secret"}), encoding="utf-8")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    monkeypatch.setenv("CORTEX_OPENCODE_URL", "http://127.0.0.1:4096")
+    for name in ("CORTEX_OPENCODE_TOKEN", "CORTEX_OPENCODE_PASSWORD", "OPENCODE_PASSWORD"):
+        monkeypatch.delenv(name, raising=False)
+    captured = {}
+
+    class FakeResponse:
+        status_code = 200
+        content = b"{}"
+        def json(self):
+            return {}
+
+    def fake_request(method, url, **kwargs):
+        captured.update(url=url, headers=kwargs["headers"])
+        return FakeResponse()
+
+    monkeypatch.setattr(assistant_api._HTTP, "request", fake_request)
+    assistant_api._opencode_request("GET", "/api/info")
+
+    expected = "Basic " + base64.b64encode(b"opencode:local-only-secret").decode("ascii")
+    assert captured["headers"]["Authorization"] == expected
+    assert "local-only-secret" not in captured["url"]
+
+
+def test_health_lists_agents_in_the_project_directory(tmp_path, monkeypatch):
+    root, client = _client(tmp_path, monkeypatch)
+    calls = []
+    _stub(monkeypatch, calls)
+
+    assert client.get("/api/assistant/health").status_code == 200
+    agent_call = next(call for call in calls if call[1] == "/api/agent")
+    assert agent_call[3] == {"location[directory]": str(root)}
+
+
+def test_message_read_follows_ascending_cursor_before_the_reply(tmp_path, monkeypatch):
+    _, client = _client(tmp_path, monkeypatch)
+    pages = [
+        {"data": [
+            {"id": "msg_old", "type": "assistant", "content": [
+                {"type": "text", "text": "Older reply."},
+            ]},
+        ], "cursor": {"next": "page-two"}},
+        {"data": [
+            {"id": "msg_u1", "type": "user", "text": "raw question"},
+            {"id": "msg_new", "type": "assistant", "content": [
+                {"type": "text", "text": "Current reply."},
+            ]},
+        ], "cursor": {"next": None}},
+    ]
+    calls = []
+
+    def opencode(method, path, payload=None, params=None):
+        calls.append((method, path, payload, params))
+        if path == "/api/info":
+            return {"version": "2.4.2"}
+        if path == "/api/agent":
+            return {"data": [{"name": "cortex-guide"}]}
+        if path == "/api/session" and method == "POST":
+            return {"data": {"id": "ses_chat1"}}
+        if path.endswith("/wait"):
+            return {}
+        if path.endswith("/message") and method == "GET":
+            return pages[0] if not params.get("cursor") else pages[1]
+        return {"data": {"id": "msg_queued"}}
+
+    monkeypatch.setattr(assistant_api, "_opencode_request", opencode)
+    assert client.post("/api/assistant/session", json={"session": SESSION}).status_code == 200
+    calls.clear()
+
+    response = client.get(f"/api/assistant/message?session={SESSION}&after=msg_u1")
+    assert response.status_code == 200
+    assert [item["id"] for item in response.get_json()["messages"]] == ["msg_new"]
+
+    reads = [call for call in calls if call[1].endswith("/message")]
+    assert reads[0][3] == {"order": "asc", "limit": "100"}
+    assert reads[1][3]["cursor"] == "page-two"
+
+
+def test_failed_generation_returns_generic_error(tmp_path, monkeypatch):
+    _, client = _client(tmp_path, monkeypatch)
+    messages = [
+        {"id": "msg_u1", "type": "user", "text": "question"},
+        {"id": "msg_err", "type": "assistant", "content": [], "finish": "error",
+         "error": {"type": "provider.free-limit", "message": "secret provider detail"}},
+        {"id": "msg_idle", "type": "idle", "error": {"type": "provider.free-limit"}},
+    ]
+    _stub(monkeypatch, [], messages=messages)
+    assert client.post("/api/assistant/session", json={"session": SESSION}).status_code == 200
+
+    response = client.get(f"/api/assistant/message?session={SESSION}&after=msg_u1")
+    assert response.status_code == 502
+    assert set(response.get_json()) == {"error"}
+    assert "provider" not in response.get_data(as_text=True)

@@ -365,16 +365,17 @@ say so and point to the recorded artifact. Use short, plain-language answers.
 
 Verified against the locally installed `opencode v2.4.2`, the V2 agents documentation and `/docs/openapi.json`:
 
-1. `GET /api/info` and `GET /api/agent` — startup check; confirm `cortex-guide` is listed.
-2. `POST /api/session` with
-   `{"title":"Cortex <session>","agent":"cortex-guide","metadata":{"cortex_session":"<session>"}}`
+1. The bridge discovers the loopback service URL from `opencode service status` (cached for 30 seconds), unless the loopback-only `CORTEX_OPENCODE_URL` override is set. It authenticates with a server-side `CORTEX_OPENCODE_TOKEN` Bearer token, or HTTP Basic using `CORTEX_OPENCODE_PASSWORD`, `OPENCODE_PASSWORD` or the `password` in `~/.config/opencode/service.json` (`XDG_CONFIG_HOME` is honored). No credential is returned to the browser.
+2. `GET /api/info` and `GET /api/agent?location[directory]=<project root>` — startup check; confirm `cortex-guide` is listed for the project, not only the service's default directory.
+3. `POST /api/session` with
+   `{"title":"Cortex <session>","agent":"cortex-guide","location":{"directory":"<project root>"},"metadata":{"cortex_session":"<session>"}}`
    → `{"data":{"id":"ses_..."}}`. Store the mapping in `.cortex/assistant-sessions.json` (0600).
-3. `POST /api/session/<ses_id>/prompt` with
-   `{"id":"<stable message id>","text":"<user text>","files":[{"uri":"file:<absolute digest path>","name":"cortex-digest.md"}]}`.
-   The call returns once the message is queued, not when generation finishes.
-4. Wait on `session.execution.succeeded|failed` from `GET /api/event`, or poll `POST /api/experimental/session/<ses_id>/wait`, then read `GET /api/session/<ses_id>/message` and forward only assistant `text` parts.
+4. `POST /api/session/<ses_id>/prompt` with
+   `{"id":"<stable msg_ id>","text":"<user text>","files":[{"uri":"file:<absolute digest path>","name":"cortex-digest.md"}]}`.
+   The call returns once the message is queued, not when generation finishes; reusing the same ID is idempotent.
+5. Poll `POST /api/experimental/session/<ses_id>/wait`, then read `GET /api/session/<ses_id>/message?order=asc&limit=100` (following `cursor.next` until the `after` message ID is found). Forward only assistant `text` parts. Assistant or idle messages with `error`/`finish:"error"` fail closed with a generic `502`; they are never forwarded with provider details.
 
-Bridge endpoints: `GET /api/assistant/health`, `POST /api/assistant/session`, `POST /api/assistant/message`, `GET /api/assistant/message?session=<name>&after=<message_id>`. Bodies use the existing `{"error": ..., "details"?: ...}` error shape; all use the loopback boundary and a 30-second timeout. No OpenCode token is sent to the browser.
+Bridge endpoints: `GET /api/assistant/health`, `POST /api/assistant/session`, `POST /api/assistant/message`, `GET /api/assistant/message?session=<name>&after=<message_id>`. Bodies use the existing `{"error": ..., "details"?: ...}` error shape; all use the loopback boundary and a 30-second timeout. No OpenCode token or password is sent to the browser.
 
 ### 11.3 Digest boundary
 

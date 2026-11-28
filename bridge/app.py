@@ -1611,6 +1611,77 @@ def compare_assessments(name):
         "summary": summary,
     }), 200
 
+def _persist_training_entry(name, fields):
+    """Atomically append one governed draft to the vendor training map.
+
+    Shared by the manual Training form and the AI-assisted auto-fix endpoint so
+    both paths produce the same record shape and share duplicate detection.
+    Callers are responsible for validating fields before calling this helper.
+    """
+    from pathlib import Path as _P
+    import json as _json
+    import tempfile as _tf
+
+    map_path = _P(TRINETRA_ROOT) / "config" / "vendor_training_map.json"
+    with TRAINING_MAP_LOCK:
+        content = map_path.read_text(encoding="utf-8") if map_path.exists() else "{}"
+        data_json = _json.loads(content) if content.strip() else {}
+        if "entries" not in data_json or not isinstance(data_json["entries"], list):
+            data_json["entries"] = []
+        vendor = fields["vendor"]
+        pattern = fields["pattern"]
+        for e in data_json["entries"]:
+            if e.get("vendor", "").lower() == vendor.lower() and e.get("pattern", "") == pattern:
+                return None, error_response("training entry already exists for this vendor+pattern", 409)
+        added_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        new_entry = {
+            "vendor": vendor,
+            "pattern": pattern,
+            "security_category": fields.get("security_category", ""),
+            "control_mapping": fields.get("control_mapping", []),
+            "remediation": fields.get("remediation", ""),
+            "added_at": added_at,
+            "added_via": f"session:{name}",
+        }
+        new_entry["rule_id"] = hashlib.sha256(f"{vendor.lower()}\0{pattern}".encode("utf-8")).hexdigest()[:20]
+        new_entry["status"] = "draft"
+        new_entry["author"] = fields.get("author") or "local-operator"
+        new_entry["reviewer"] = None
+        new_entry["reviewed_at"] = None
+        new_entry["source_reference"] = fields.get("source_reference") or None
+        new_entry["confidence"] = fields.get("confidence")
+        new_entry["version"] = 1
+        new_entry["history"] = [{"status": "draft", "actor": new_entry["author"], "at": added_at}]
+        for optional in ("os_version", "v_code", "baseline_field", "value",
+                         "negated_pattern", "negated_value", "context_pattern",
+                         "os_version_pattern"):
+            if fields.get(optional):
+                new_entry[optional] = fields[optional]
+        for provenance in ("origin", "reason"):
+            if fields.get(provenance):
+                new_entry[provenance] = fields[provenance]
+        new_entry["priority"] = fields.get("priority", 0)
+        new_entry["positive_examples"] = fields.get("positive_examples", [])
+        new_entry["negative_examples"] = fields.get("negative_examples", [])
+        new_entry["regression"] = {"passed": False, "reason": "pending independent activation review"}
+        data_json["entries"].append(new_entry)
+        map_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = None
+        try:
+            with _tf.NamedTemporaryFile(mode="w", delete=False, dir=str(map_path.parent), encoding="utf-8") as tf:
+                _json.dump(data_json, tf, indent=2)
+                tmp = tf.name
+            os.replace(tmp, str(map_path))
+            tmp = None
+        finally:
+            if tmp:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+    return new_entry, None
+
+
 # ── POST /api/session/<name>/train — add training entry (no code change) ──
 @app.route("/api/session/<name>/train", methods=["POST"])
 def train_vendor(name):
@@ -1712,77 +1783,38 @@ def train_vendor(name):
     if priority < -100 or priority > 100:
         return error_response("priority must be an integer between -100 and 100", 400)
 
-    # Directly update the JSON file via Python (no Java code change) — this is the training loop
     try:
-        from pathlib import Path as _P
-        import json as _json
-        map_path = _P(TRINETRA_ROOT) / "config" / "vendor_training_map.json"
-        with TRAINING_MAP_LOCK:
-            content = "{}"
-            if map_path.exists():
-                content = map_path.read_text(encoding="utf-8")
-            data_json = _json.loads(content) if content.strip() else {}
-            if "entries" not in data_json or not isinstance(data_json["entries"], list):
-                data_json["entries"] = []
-            # Duplicate detection and the write share one critical section.
-            for e in data_json["entries"]:
-                if e.get("vendor","").lower() == vendor.lower() and e.get("pattern","") == pattern:
-                    return error_response("training entry already exists for this vendor+pattern", 409)
-            new_entry = {
-                "vendor": vendor,
-                "pattern": pattern,
-                "security_category": category,
-                "control_mapping": controls,
-                "remediation": remediation,
-                "added_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat().replace("+00:00", "Z"),
-                "added_via": f"session:{name}"
-            }
-            new_entry["rule_id"] = hashlib.sha256(f"{vendor.lower()}\0{pattern}".encode("utf-8")).hexdigest()[:20]
-            new_entry["status"] = requested_status
-            new_entry["author"] = author
-            new_entry["reviewer"] = None
-            new_entry["reviewed_at"] = None
-            new_entry["source_reference"] = source_reference or None
-            new_entry["confidence"] = confidence
-            new_entry["version"] = 1
-            new_entry["history"] = [{"status": requested_status, "actor": author, "at": new_entry["added_at"]}]
-            if os_version_train and os_version_train.strip():
-                new_entry["os_version"] = os_version_train.strip()
-            if v_code:
-                new_entry["v_code"] = v_code
-            if baseline_field:
-                new_entry["baseline_field"] = baseline_field
-                new_entry["value"] = baseline_value
-            if negated_pattern:
-                new_entry["negated_pattern"] = negated_pattern
-                new_entry["negated_value"] = negated_value
-            if context_pattern:
-                new_entry["context_pattern"] = context_pattern
-            if os_version_pattern:
-                new_entry["os_version_pattern"] = os_version_pattern
-            new_entry["priority"] = priority
-            new_entry["positive_examples"] = positive_examples
-            new_entry["negative_examples"] = negative_examples
-            new_entry["regression"] = {"passed": False, "reason": "pending independent activation review"}
-            data_json["entries"].append(new_entry)
-            map_path.parent.mkdir(parents=True, exist_ok=True)
-            import tempfile as _tf, os as _os
-            tmp = None
-            try:
-                with _tf.NamedTemporaryFile(mode="w", delete=False, dir=str(map_path.parent), encoding="utf-8") as tf:
-                    _json.dump(data_json, tf, indent=2)
-                    tmp = tf.name
-                _os.replace(tmp, str(map_path))
-                tmp = None
-            finally:
-                if tmp:
-                    try:
-                        _os.unlink(tmp)
-                    except OSError:
-                        pass
-        return jsonify({"message": "training entry added", "entry": new_entry, "total_entries": len(data_json["entries"])}), 201
-    except Exception as e:
-        return error_response(f"failed to add training entry: {e}", 500)
+        new_entry, write_error = _persist_training_entry(name, {
+            "vendor": vendor,
+            "pattern": pattern,
+            "security_category": category,
+            "control_mapping": controls,
+            "remediation": remediation,
+            "source_reference": source_reference,
+            "confidence": confidence,
+            "os_version": os_version_train.strip() if os_version_train else "",
+            "v_code": v_code,
+            "baseline_field": baseline_field,
+            "value": baseline_value,
+            "negated_pattern": negated_pattern,
+            "negated_value": negated_value,
+            "context_pattern": context_pattern,
+            "os_version_pattern": os_version_pattern,
+            "priority": priority,
+            "positive_examples": positive_examples,
+            "negative_examples": negative_examples,
+            "author": author,
+        })
+    except Exception as exc:
+        return error_response(f"failed to add training entry: {exc}", 500)
+    if write_error:
+        return write_error
+    map_path = Path(TRINETRA_ROOT) / "config" / "vendor_training_map.json"
+    try:
+        total_entries = len(json.loads(map_path.read_text(encoding="utf-8")).get("entries", []))
+    except (OSError, ValueError, json.JSONDecodeError):
+        total_entries = 1
+    return jsonify({"message": "training entry added", "entry": new_entry, "total_entries": total_entries}), 201
 
 
 @app.route("/api/training-rules", methods=["GET"])
@@ -1877,6 +1909,164 @@ def review_training_rule(rule_id):
         return jsonify({"message": f"training rule {target['status']}", "entry": target}), 200
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         return error_response(f"training rule review failed: {exc}", 500)
+
+# ── AI-assisted auto-fix: prepare governed drafts for lines with a verified fix ──
+@app.route("/api/session/<name>/autofix", methods=["POST"])
+def autofix_unrecognized(name):
+    if not validate_session(name):
+        return error_response(f"invalid session name: {name!r}", 400)
+    data = request.get_json(silent=True) or {}
+    device_id = data.get("device_id") or data.get("deviceId") or request.args.get("device_id")
+    if device_id and not validate_device(device_id):
+        return error_response(f"invalid device_id: {device_id!r}", 400)
+    apply = data.get("apply", True) is not False
+    advisories = data.get("advisories") if isinstance(data.get("advisories"), dict) else {}
+
+    args = ["get-unrecognized", name]
+    if device_id:
+        args.append(str(device_id))
+    try:
+        rc, out, err = run_java_helper("TrinetraBridgeHelper", args, timeout=60)
+    except Exception as exc:
+        return error_response(f"unrecognized lines unavailable: {exc}", 500)
+    if rc != 0:
+        msg = (err.strip() or out.strip()) or "failed to get unrecognized lines"
+        return error_response(msg, 404 if "not found" in msg.lower() else 500)
+    try:
+        payload = json.loads(out.strip())
+    except (ValueError, json.JSONDecodeError):
+        return error_response("failed to parse unrecognized output", 500)
+
+    by_device = payload.get("unrecognized_by_device") or {}
+    if device_id:
+        by_device = {str(device_id): payload.get("unrecognized_lines") or []}
+    vendors = payload.get("device_vendors") or {}
+    body_vendor = str(data.get("vendor") or "").strip()
+    if not vendors and body_vendor:
+        vendors = {dev: body_vendor for dev in by_device}
+    if not vendors:
+        session_path = Path(TRINETRA_ROOT) / "sessions" / name / f"{name}.json"
+        try:
+            session_data = json.loads(session_path.read_text(encoding="utf-8"))
+            vendors = session_data.get("device_vendors") or {}
+        except (OSError, ValueError, json.JSONDecodeError):
+            vendors = {}
+
+    try:
+        from bridge import autofix
+    except ImportError:
+        import autofix
+    try:
+        from bridge.ml_knn import predict as _predict
+    except ImportError:
+        try:
+            from ml_knn import predict as _predict
+        except ImportError:
+            _predict = None
+
+    manifest_path = Path(TRINETRA_ROOT) / "config" / "compliance_manifest.json"
+    try:
+        manifest_controls = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, json.JSONDecodeError):
+        manifest_controls = {}
+
+    resolved, pending, already_known, failures, seen = [], [], [], [], []
+    max_lines = 100
+    for dev, lines in by_device.items():
+        if not isinstance(lines, list):
+            continue
+        for raw_line in lines:
+            if len(seen) >= max_lines:
+                break
+            line = str(raw_line).strip()
+            if not line:
+                continue
+            seen.append(line)
+            vendor = autofix.canonical_vendor(vendors.get(dev) or body_vendor or "Generic")
+            fix = autofix.match_fix(line, vendor)
+            if not fix:
+                pending.append({
+                    "device_id": dev,
+                    "vendor": vendor,
+                    "line": line,
+                    "reason": "No verified safe fix is available; keep for human review.",
+                    "advisory": autofix.advisory_hint(line, vendor, advisories, _predict),
+                })
+                continue
+            try:
+                _compile_training_regex(fix["pattern"], "pattern", required=True)
+                _compile_training_regex(fix["negated_pattern"], "negated_pattern")
+                positives = _training_examples(fix["positive_examples"], "positive_examples")
+                negatives = _training_examples(fix["negative_examples"], "negative_examples")
+            except ValueError as exc:
+                pending.append({"device_id": dev, "vendor": vendor, "line": line,
+                                "reason": f"Verified fix rejected by the safety gate: {exc}",
+                                "advisory": {}})
+                continue
+            if fix["v_code"] and fix["v_code"] not in manifest_controls:
+                pending.append({"device_id": dev, "vendor": vendor, "line": line,
+                                "reason": "Mapped control is not in the compliance manifest.",
+                                "advisory": {}})
+                continue
+            if fix["baseline_field"] and fix["baseline_field"] not in TRAINABLE_BASELINE_FIELDS:
+                pending.append({"device_id": dev, "vendor": vendor, "line": line,
+                                "reason": "Normalized field is not on the governed allowlist.",
+                                "advisory": {}})
+                continue
+            proposed = autofix.proposed_rule(fix, line, name)
+            proposed["positive_examples"] = positives
+            proposed["negative_examples"] = negatives
+            record = {
+                "device_id": dev,
+                "line": line,
+                "vendor": vendor,
+                "rule_id": hashlib.sha256(
+                    f"{vendor.lower()}\0{fix['pattern']}".encode("utf-8")).hexdigest()[:20],
+                "v_code": fix["v_code"],
+                "baseline_field": fix["baseline_field"],
+                "value": fix["value"],
+                "security_category": fix["security_category"],
+                "confidence": fix["confidence"],
+                "reason": fix["reason"],
+                "status": "draft",
+            }
+            if not apply:
+                resolved.append({**record, "applied": False})
+                continue
+            try:
+                entry, write_error = _persist_training_entry(name, proposed)
+            except Exception as exc:
+                failures.append({**record, "error": str(exc)[:200]})
+                continue
+            if write_error:
+                if write_error[1] == 409:
+                    already_known.append(record)
+                else:
+                    failures.append({**record, "error": write_error[0].get("error", "save failed")})
+                continue
+            record["applied"] = True
+            record["rule_id"] = entry["rule_id"]
+            resolved.append(record)
+
+    return jsonify({
+        "session": name,
+        "basis": "Verified vendor directives are drafted automatically; all other lines remain in human review. No rule is activated here.",
+        "summary": {
+            "total": len(seen),
+            "not_scanned": max(0, sum(len(v) for v in by_device.values() if isinstance(v, list)) - len(seen)),
+            "auto_fixed": sum(1 for r in resolved if r.get("applied")),
+            "previewed": sum(1 for r in resolved if not r.get("applied")),
+            "needs_review": len(pending),
+            "already_known": len(already_known),
+            "failed": len(failures),
+        },
+        "auto_fixed": resolved,
+        "needs_review": pending,
+        "already_known": already_known,
+        "failed": failures,
+        "notice": "Auto-fix saves governed drafts. A different named reviewer must approve them before parsing changes. At most 100 lines are scanned per request.",
+    }), 200
+
 
 # ── Lightweight ML advisory endpoints (KNN TF-IDF, parallel to regex) ──
 @app.route("/api/ml/suggest", methods=["POST"])

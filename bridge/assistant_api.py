@@ -7,13 +7,17 @@ uses a short timeout, and returns only generic errors to the browser.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
 import re
+import shutil
 import stat
+import subprocess
 import tempfile
 import threading
+import time
 from functools import wraps
 from pathlib import Path
 from typing import Any
@@ -32,12 +36,16 @@ assistant_bp = Blueprint("assistant", __name__)
 AGENT_NAME = "cortex-guide"
 DEFAULT_OPENCODE_URL = "http://127.0.0.1:4096"
 TIMEOUT_SECONDS = 30
+DISCOVERY_TIMEOUT_SECONDS = 2
+DISCOVERY_CACHE_SECONDS = 30
 MAX_TEXT_CHARS = 4000
 MAX_REPLY_CHARS = 8000
 MAX_MESSAGES = 40
+MAX_MESSAGE_PAGE = 100
+MAX_MESSAGE_PAGES = 8
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 _VERDICTS = {"pass", "fail", "manual_review", "error"}
-_MESSAGE_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+_MESSAGE_ID_RE = re.compile(r"^msg_[A-Za-z0-9_.:-]{1,123}$")
 _SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_]{1,128}$")
 _NODE_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,240}$")
 _REASON_RE = re.compile(r"^[a-z][a-z0-9_]{2,96}$")
@@ -47,6 +55,10 @@ _SENSITIVE_REASON_TERMS = (
 )
 
 _STATE_LOCK = threading.Lock()
+_DISCOVERY_LOCK = threading.Lock()
+_URL_CACHE: dict[str, Any] = {}
+_HTTP = requests.Session()
+_HTTP.trust_env = False  # Loopback calls must never inherit a proxy from the environment.
 
 
 class AssistantError(Exception):
@@ -86,35 +98,120 @@ def _record(session: str, message: str) -> None:
         module.record_activity(session, operation, "collect", "assistant", message)
 
 
-def _opencode_base_url() -> str:
-    raw = os.getenv("CORTEX_OPENCODE_URL", DEFAULT_OPENCODE_URL).strip()
+def _loopback_url(raw: str) -> str | None:
+    """Return a normalized loopback URL, or ``None`` for anything unsafe."""
     try:
         parsed = urlsplit(raw)
         port = parsed.port
-    except ValueError as exc:
-        raise AssistantError() from exc
+    except ValueError:
+        return None
     if (parsed.scheme != "http" or parsed.hostname not in LOOPBACK_HOSTS
             or parsed.username or parsed.password or parsed.query or parsed.fragment
             or parsed.path not in ("", "/") or (port is not None and not 1 <= port <= 65535)):
-        raise AssistantError()
+        return None
     return raw.rstrip("/")
 
 
-def _opencode_request(method: str, path: str, payload: dict | None = None) -> dict:
-    """Call the local OpenCode HTTP API. Never expose its errors or token."""
-    url = _opencode_base_url() + path
+def _discover_opencode_url() -> str | None:
+    """Read the CLI's background-service URL without invoking a shell."""
+    executable = shutil.which("opencode")
+    if not executable:
+        return None
+    try:
+        completed = subprocess.run(
+            [executable, "service", "status"],
+            capture_output=True,
+            text=True,
+            timeout=DISCOVERY_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in (completed.stdout or "").splitlines():
+        candidate = _loopback_url(line.strip())
+        if candidate:
+            return candidate
+    return None
+
+
+def _opencode_base_url() -> str:
+    explicit = _loopback_url(os.getenv("CORTEX_OPENCODE_URL", "").strip())
+    if explicit:
+        return explicit
+    if os.getenv("CORTEX_OPENCODE_URL", "").strip():
+        raise AssistantError()
+
+    now = time.monotonic()
+    with _DISCOVERY_LOCK:
+        cached = _URL_CACHE.get("url")
+        if isinstance(cached, str) and now - float(_URL_CACHE.get("at", 0)) < DISCOVERY_CACHE_SECONDS:
+            return cached
+
+    discovered = _discover_opencode_url()
+    if discovered:
+        with _DISCOVERY_LOCK:
+            _URL_CACHE["url"] = discovered
+            _URL_CACHE["at"] = time.monotonic()
+        return discovered
+    return DEFAULT_OPENCODE_URL
+
+
+def _opencode_password() -> str | None:
+    """Read the local service password from env or the CLI's private config."""
+    for name in ("CORTEX_OPENCODE_PASSWORD", "OPENCODE_PASSWORD"):
+        value = os.getenv(name, "").strip()
+        if value:
+            return value
+    config_home = os.getenv("XDG_CONFIG_HOME", "").strip()
+    root = Path(config_home) if config_home else Path.home() / ".config"
+    path = root / "opencode" / "service.json"
+    try:
+        if path.is_symlink() or not path.is_file():
+            return None
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    value = data.get("password") if isinstance(data, dict) else None
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _opencode_headers() -> dict[str, str]:
     headers = {"Accept": "application/json"}
     token = os.getenv("CORTEX_OPENCODE_TOKEN", "").strip()
     if token:
         headers["Authorization"] = f"Bearer {token}"
+        return headers
+    password = _opencode_password()
+    if password:
+        credentials = f"opencode:{password}".encode("utf-8")
+        headers["Authorization"] = "Basic " + base64.b64encode(credentials).decode("ascii")
+    return headers
+
+
+def _opencode_request(
+    method: str,
+    path: str,
+    payload: dict | None = None,
+    params: dict[str, str] | None = None,
+) -> dict:
+    """Call the local OpenCode HTTP API. Never expose its errors or credentials."""
+    headers = _opencode_headers()
     if payload is not None:
         headers["Content-Type"] = "application/json"
-    try:
-        response = requests.request(
-            method, url, json=payload, headers=headers, timeout=TIMEOUT_SECONDS
-        )
-    except requests.RequestException as exc:
-        raise AssistantError() from exc
+    kwargs: dict[str, Any] = {"json": payload, "headers": headers, "timeout": TIMEOUT_SECONDS}
+    if params:
+        kwargs["params"] = params
+    for attempt in range(2):
+        try:
+            response = _HTTP.request(method, _opencode_base_url() + path, **kwargs)
+            break
+        except requests.RequestException as exc:
+            # A cached service URL may be stale after an OpenCode restart.
+            if attempt == 0 and not os.getenv("CORTEX_OPENCODE_URL", "").strip():
+                with _DISCOVERY_LOCK:
+                    _URL_CACHE.clear()
+                continue
+            raise AssistantError() from exc
     if response.status_code >= 400:
         status = response.status_code if 400 <= response.status_code < 500 else 503
         raise AssistantError(status=status)
@@ -129,12 +226,13 @@ def _opencode_request(method: str, path: str, payload: dict | None = None) -> di
     return data
 
 
-def _check_service() -> None:
+def _check_service(root: Path | None = None) -> None:
     info = _opencode_request("GET", "/api/info")
     payload = info.get("data") if isinstance(info.get("data"), dict) else info
     if not isinstance(payload, dict) or "version" not in payload:
         raise AssistantError()
-    agents = _opencode_request("GET", "/api/agent")
+    directory = str(root or _root())
+    agents = _opencode_request("GET", "/api/agent", params={"location[directory]": directory})
     listings = agents.get("data") if isinstance(agents.get("data"), list) else agents.get("agents")
     if not isinstance(listings, list):
         raise AssistantError()
@@ -307,20 +405,66 @@ def _message_id(session: str, text: str) -> str:
     return f"msg_{digest}"
 
 
-def _assistant_messages(data: dict, after: str) -> list[dict]:
-    raw = data.get("data") if isinstance(data.get("data"), list) else []
+def _message_id_value(value: Any) -> str | None:
+    candidate = str(value or "")
+    return candidate if _MESSAGE_ID_RE.fullmatch(candidate) else None
+
+
+def _collect_messages(assistant_id: str, after: str) -> tuple[list[dict], bool]:
+    """Read message pages in ascending order until the cursor is found."""
+    collected: list[dict] = []
+    seen_cursors: set[str] = set()
+    cursor: str | None = None
     found = not after
-    result: list[dict] = []
-    for item in raw:
-        if not isinstance(item, dict):
-            continue
-        message_id = str(item.get("id") or "")
-        if not _MESSAGE_ID_RE.fullmatch(message_id):
-            continue
-        if after and message_id == after:
+
+    for _ in range(MAX_MESSAGE_PAGES):
+        params = {"order": "asc", "limit": str(MAX_MESSAGE_PAGE)}
+        if cursor:
+            params["cursor"] = cursor
+        data = _opencode_request("GET", f"/api/session/{assistant_id}/message", params=params)
+        raw = data.get("data") if isinstance(data.get("data"), list) else []
+        page_ids: set[str] = set()
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            message_id = _message_id_value(item.get("id"))
+            if message_id and message_id not in page_ids:
+                page_ids.add(message_id)
+                collected.append(item)
+        if after and after in page_ids:
             found = True
+            break
+        next_data = data.get("cursor") if isinstance(data.get("cursor"), dict) else {}
+        next_cursor = next_data.get("next")
+        if not isinstance(next_cursor, str) or not next_cursor or next_cursor in seen_cursors:
+            break
+        seen_cursors.add(next_cursor)
+        cursor = next_cursor
+    return collected, found
+
+
+def _assistant_reply_state(raw: list[dict], after: str) -> tuple[list[dict], bool, bool]:
+    """Return sanitized replies, whether generation failed, and cursor state."""
+    items = [item for item in raw if isinstance(item, dict) and _message_id_value(item.get("id"))]
+    if after:
+        index = next((i for i, item in enumerate(items) if item.get("id") == after), None)
+        if index is None:
+            return [], False, False
+        items = items[index + 1:]
+
+    result: list[dict] = []
+    failed = False
+    seen: set[str] = set()
+    for item in items:
+        kind = item.get("type")
+        if kind in ("assistant", "idle") and item.get("error"):
+            failed = True
+        if kind == "assistant" and item.get("finish") == "error":
+            failed = True
+        if kind != "assistant":
             continue
-        if not found or item.get("type") != "assistant":
+        message_id = _message_id_value(item.get("id"))
+        if not message_id or message_id in seen:
             continue
         content = item.get("content") if isinstance(item.get("content"), list) else []
         parts = [
@@ -329,8 +473,9 @@ def _assistant_messages(data: dict, after: str) -> list[dict]:
         ]
         text = _safe_text("\n".join(parts), MAX_REPLY_CHARS)
         if text:
+            seen.add(message_id)
             result.append({"id": message_id, "role": "assistant", "text": text})
-    return result[-MAX_MESSAGES:]
+    return result[-MAX_MESSAGES:], failed, True
 
 
 @assistant_bp.get("/api/assistant/health")
@@ -357,12 +502,18 @@ def create_assistant_session():
         return _error("session not found", 404)
 
     try:
-        _check_service()
+        write_digest(root, session)
+    except (OSError, ValueError, FileNotFoundError):
+        return _error("assistant digest is unavailable", 500)
+
+    try:
+        _check_service(root)
         assistant_id = _assistant_id(root, session)
         if not assistant_id:
             created = _opencode_request("POST", "/api/session", {
                 "title": f"Cortex {session}",
                 "agent": AGENT_NAME,
+                "location": {"directory": str(root)},
                 "metadata": {"cortex_session": session},
             })
             payload = created.get("data") if isinstance(created.get("data"), dict) else created
@@ -375,10 +526,6 @@ def create_assistant_session():
     except OSError:
         return _error("assistant session could not be recorded", 500)
 
-    try:
-        write_digest(root, session)
-    except (OSError, ValueError, FileNotFoundError):
-        return _error("assistant digest is unavailable", 500)
     _record(session, "assistant session ready")
     return jsonify({"assistant_session_id": assistant_id, "agent": AGENT_NAME}), 200
 
@@ -452,10 +599,14 @@ def read_assistant_messages():
         except AssistantError:
             pass
     try:
-        data = _opencode_request("GET", f"/api/session/{assistant_id}/message")
+        raw, found = _collect_messages(assistant_id, after)
     except AssistantError as exc:
         if exc.status == 404:
             _clear_session(root, session)
             return _error("advisory assistant session expired; recreate it", 409)
         return _error("assistant messages are unavailable", 503)
-    return jsonify({"messages": _assistant_messages(data, after)}), 200
+
+    messages, failed, cursor_found = _assistant_reply_state(raw, after)
+    if after and cursor_found and failed and not messages:
+        return _error("Cortex Guide could not reply. Try again.", 502)
+    return jsonify({"messages": messages}), 200

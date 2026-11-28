@@ -72,6 +72,9 @@ export default function TrainingView({ api, toast }) {
   const [trainErrors, setTrainErrors] = useState({})
   const [mlSuggestions, setMlSuggestions] = useState({}) // line -> {label, confidence, source}
   const [nlpSuggestions, setNlpSuggestions] = useState({}) // line -> {category, control, remediation, confidence, reasoning}
+  const [autofix, setAutofix] = useState(null)
+  const [autofixing, setAutofixing] = useState(false)
+  const [reviewHints, setReviewHints] = useState({}) // line -> { reason, advisory }
   const [mlStatus, setMlStatus] = useState(null)
   const [draftRules, setDraftRules] = useState([])
   const [reviewer, setReviewer] = useState('')
@@ -136,6 +139,30 @@ export default function TrainingView({ api, toast }) {
     } catch { setNlpSuggestions({}) }
   }
 
+  const runAutoFix = async (sessName, lines, signal) => {
+    if (!lines.length) return null
+    setAutofixing(true)
+    try {
+      const response = await fetch(`${api}/session/${encodeURIComponent(sessName)}/autofix`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ vendor, apply: true }),
+        signal,
+      })
+      const body = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(body.error || `Auto-fix failed: ${response.status}`)
+      setAutofix(body)
+      await loadDraftRules()
+      return body
+    } catch (err) {
+      if (err.name === 'AbortError' || signal?.aborted) throw err
+      setAutofix({ error: err.message })
+      return null
+    } finally {
+      setAutofixing(false)
+    }
+  }
+
   const fetchUnrecognized = async (sessName) => {
     if (training) return
     if (!validSession(sessName)) { setError('Use 1–64 letters, numbers, hyphens or underscores.'); sessionInputRef.current?.focus(); return }
@@ -146,7 +173,7 @@ export default function TrainingView({ api, toast }) {
     setLoading(true)
     setError(null)
     setSelectedLine(null)
-    setHasLoaded(false); setUnrecognized([]); setTotalBefore(0); setTotalAfter(0)
+    setHasLoaded(false); setUnrecognized([]); setTotalBefore(0); setTotalAfter(0); setAutofix(null); setReviewHints({})
     try {
 
       const res = await fetch(`${api}/session/${encodeURIComponent(sessName)}/unrecognized`, { signal: controller.signal })
@@ -163,15 +190,35 @@ export default function TrainingView({ api, toast }) {
       Object.entries(data.unrecognized_by_device || {}).forEach(([dev, devLines]) => {
         devLines.forEach(line => lines.push({ device: dev, line }))
       })
-      setUnrecognized(lines)
       setTotalBefore(lines.length)
-      setTotalAfter(lines.length)
+      const autoTimeout = lines.length ? setTimeout(() => controller.abort(), 30000) : null
+      const fixed = await runAutoFix(sessName, lines, controller.signal)
+      if (autoTimeout) clearTimeout(autoTimeout)
+      if (controller.signal.aborted || abortRef.current !== controller) return
+      const remaining = fixed
+        ? (fixed.needs_review || []).map(item => ({ device: item.device_id, line: item.line }))
+        : lines
+      const hints = {}
+      for (const item of fixed?.needs_review || []) {
+        hints[item.line] = { reason: item.reason || '', advisory: item.advisory || {} }
+      }
+      setReviewHints(hints)
+      setUnrecognized(remaining)
+      setTotalAfter(remaining.length)
       if (lines.length === 0) {
         toast('No unrecognized lines in this session', 'info')
-      } else {
-        toast(`Found ${lines.length} unrecognized line(s)`, 'info')
-        // parallel ML advisory (TF-IDF + KNN) — never blocks, fills suggestion badges
+      } else if (!fixed) {
+        toast('AI auto-fix was unavailable; all lines are still in manual review', 'error')
         fetchMlSuggestions(lines)
+      } else {
+        const count = (fixed.summary?.auto_fixed || 0) + (fixed.summary?.already_known || 0)
+        if (count > 0) {
+          toast(`AI prepared ${count} governed draft${count === 1 ? '' : 's'}; ${remaining.length} line${remaining.length === 1 ? '' : 's'} still need review`, 'success')
+        } else {
+          toast(`No verified auto-fix for ${lines.length} unrecognized line${lines.length === 1 ? '' : 's'}`, 'info')
+        }
+        // Advisory badges for the lines that still require a human decision.
+        fetchMlSuggestions(remaining)
       }
     } catch (err) {
       if (abortRef.current !== controller) return
@@ -397,7 +444,7 @@ export default function TrainingView({ api, toast }) {
       {loading && (
         <div className="empty-state card">
           <Spinner size={24} />
-          <p>Loading unrecognized lines…</p>
+          <p>{autofixing ? 'Preparing governed drafts for verified directives…' : 'Loading unrecognized lines…'}</p>
         </div>
       )}
 
@@ -411,10 +458,49 @@ export default function TrainingView({ api, toast }) {
         </div>
       )}
 
+      {!loading && autofix && (
+        <section className="card autofix-summary" aria-labelledby="autofix-heading">
+          <div className="section-heading section-heading-compact">
+            <div>
+              <h2 id="autofix-heading">AI auto-fix</h2>
+              <p>Verified directives are drafted before the manual queue opens. Nothing is activated here.</p>
+            </div>
+            {autofixing && <Spinner size={14} />}
+          </div>
+          {autofix.error ? (
+            <p className="field-error" role="alert">{autofix.error}</p>
+          ) : (
+            <>
+              <div className="autofix-metrics">
+                <div><span>Drafted</span><strong>{autofix.summary?.auto_fixed || 0}</strong></div>
+                <div><span>Already queued</span><strong>{autofix.summary?.already_known || 0}</strong></div>
+                <div><span>Manual review</span><strong>{autofix.summary?.needs_review || 0}</strong></div>
+                {!!autofix.summary?.not_scanned && <div><span>Not scanned</span><strong>{autofix.summary.not_scanned}</strong></div>}
+              </div>
+              {!!autofix.auto_fixed?.length && (
+                <details className="autofix-details">
+                  <summary>Show AI-drafted lines</summary>
+                  <ul className="autofix-list">
+                    {autofix.auto_fixed.map((item, i) => (
+                      <li key={`${item.device_id}-${item.line}-${i}`}>
+                        <code>{item.line}</code>
+                        <span className="badge badge-info">{item.v_code || 'Recognition only'}</span>
+                        <span>{item.security_category} · {item.reason}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+              <p className="field-help">{autofix.notice}</p>
+            </>
+          )}
+        </section>
+      )}
+
       {!loading && hasLoaded && unrecognized.length === 0 && !error && (
         <div className="empty-state card">
-          <h3>{totalBefore > 0 ? 'Review complete' : 'No unrecognized lines'}</h3>
-          <p>{totalBefore > 0 ? 'Every line in this review has a saved label. Re-upload the configuration to verify recognition.' : 'No unrecognized lines were returned. Pattern recognition is not proof that this configuration is secure.'}</p>
+          <h3>{totalBefore > 0 ? 'AI queue cleared' : 'No unrecognized lines'}</h3>
+          <p>{totalBefore > 0 ? 'Every line has either a governed AI draft or a saved label. Drafts remain inert until a different reviewer approves them; re-upload after approval to verify recognition.' : 'No unrecognized lines were returned. Pattern recognition is not proof that this configuration is secure.'}</p>
         </div>
       )}
 
@@ -428,6 +514,8 @@ export default function TrainingView({ api, toast }) {
             <div className="training-line-list">{unrecognized.map((u, i) => {
               const ml = mlSuggestions[u.line]
               const nlp = nlpSuggestions[u.line]
+              const hint = reviewHints[u.line]
+              const advisory = hint?.advisory?.ml || hint?.advisory?.nlp
               return (
               <button
                 type="button"
@@ -436,9 +524,11 @@ export default function TrainingView({ api, toast }) {
                 className={`line-item${selectedLine === u.line ? ' is-selected' : ''}`}
                 onClick={() => selectLine(u.line)}
                 aria-pressed={selectedLine === u.line}
+                title={hint?.reason || undefined}
               >
                 <span className="line-device">{u.device}</span>
-                <span className="line-text">{u.line}</span>
+                <span className="line-text">{u.line}{hint?.reason && <small className="line-reason">{hint.reason}</small>}</span>
+                {!ml && advisory?.label && <span className="badge training-suggestion" title="Advisory only — not applied automatically">AI: {advisory.label}</span>}
                 {ml && <span className="badge training-suggestion" title={`ML: ${ml.source} conf ${ml.confidence}`}>AI: {ml.label} {Math.round(ml.confidence*100)}%</span>}
                 {nlp && <span className="badge badge-info training-suggestion" title={`NLP: ${nlp.reasoning}`}>NLP: {nlp.category} {Math.round(nlp.confidence*100)}%</span>}
               </button>
@@ -453,6 +543,7 @@ export default function TrainingView({ api, toast }) {
                 <div className="selected-evidence">
                   <span>Selected evidence</span>
                   <code>{selectedLine}</code>
+                  {reviewHints[selectedLine]?.reason && <small className="line-reason">{reviewHints[selectedLine].reason} Advisory signals are suggestions only; the deterministic scorer stays authoritative.</small>}
                 </div>
 
                 <div className="form-group">
@@ -607,7 +698,7 @@ export default function TrainingView({ api, toast }) {
         <div className="section-heading"><div><h2 id="rule-review-heading">Rule approval queue</h2><p>Draft rules remain inert until a different operator reviews and activates them.</p></div><span className="badge badge-review">{draftRules.length} drafts</span></div>
         <div className="rule-review-toolbar"><label htmlFor="training-reviewer">Independent reviewer</label><input id="training-reviewer" maxLength={80} value={reviewer} onChange={event => setReviewer(event.target.value)} placeholder="Reviewer name" /></div>
         {reviewError && <p className="field-error" role="alert">{reviewError}</p>}
-        {draftRules.length === 0 ? <p className="field-help">No draft rules are waiting for approval.</p> : <div className="rule-review-list">{draftRules.map(rule => <article key={rule.rule_id} className="rule-review-item"><div><strong>{rule.vendor} · {rule.security_category || 'Unclassified'}</strong><code>{rule.pattern}</code><span>{rule.v_code || 'Recognition only'} · {rule.baseline_field || 'No baseline mutation'}{rule.value ? ` = ${rule.value}` : ''}</span><span>Author: {rule.author || 'legacy operator'} · Version {rule.version || 1} · Regression examples: {(rule.positive_examples || []).length} match / {(rule.negative_examples || []).length} non-match</span>{safeReference(rule.source_reference) && <a href={safeReference(rule.source_reference)} target="_blank" rel="noreferrer">Review source</a>}</div><button type="button" className="btn-primary" disabled={!!reviewingRule} onClick={() => reviewRule(rule.rule_id)}>{reviewingRule === rule.rule_id ? <><Spinner size={14} /> Activating…</> : 'Run checks and activate'}</button></article>)}</div>}
+        {draftRules.length === 0 ? <p className="field-help">No draft rules are waiting for approval.</p> : <div className="rule-review-list">{draftRules.map(rule => <article key={rule.rule_id} className="rule-review-item"><div><strong>{rule.vendor} · {rule.security_category || 'Unclassified'}</strong>{rule.origin === 'ai-autofix:v1' && <span className="badge badge-info ai-draft-badge">AI auto-fix draft</span>}<code>{rule.pattern}</code><span>{rule.v_code || 'Recognition only'} · {rule.baseline_field || 'No baseline mutation'}{rule.value ? ` = ${rule.value}` : ''}</span><span>Author: {rule.author || 'legacy operator'} · Version {rule.version || 1} · Regression examples: {(rule.positive_examples || []).length} match / {(rule.negative_examples || []).length} non-match</span>{safeReference(rule.source_reference) && <a href={safeReference(rule.source_reference)} target="_blank" rel="noreferrer">Review source</a>}</div><button type="button" className="btn-primary" disabled={!!reviewingRule} onClick={() => reviewRule(rule.rule_id)}>{reviewingRule === rule.rule_id ? <><Spinner size={14} /> Activating…</> : 'Run checks and activate'}</button></article>)}</div>}
       </section>
 
       {/* Before/after summary */}
@@ -622,7 +713,7 @@ export default function TrainingView({ api, toast }) {
             )}
           </div>
           <p>
-            Only independently approved patterns take effect on the next configuration upload. Drafts remain inert. Re-upload the configuration to verify recognition after approval.
+            AI-drafted and manually labeled patterns stay inert until a different named reviewer approves them. Re-upload the configuration after approval to verify recognition.
           </p>
           {mlStatus && <p className="field-help">
             ML: {mlStatus.has_sklearn ? `TF-IDF char 3-5 + KNN(k=${mlStatus.k}, cosine) — corpus ${mlStatus.corpus_size}, model ${mlStatus.model_exists ? 'ready' : 'training'}` : 'sklearn not installed — regex only fallback'} · Threshold 0.55 · Deterministic scorer remains authoritative, ML is advisory

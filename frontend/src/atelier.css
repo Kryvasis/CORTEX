@@ -403,6 +403,26 @@
 .workspace-shell .runtime-console-header { background: var(--surface2); }
 .workspace-shell .runtime-console-body { background: var(--bg-deep); }
 
+/* ---------- Cortex Guide ---------- */
+.workspace-shell .guide-launcher {
+  right: 28px;
+  bottom: 92px;
+  min-height: 46px;
+  padding: 7px 14px 7px 9px;
+  color: var(--text);
+  background: var(--surface2);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .35);
+}
+.workspace-shell .guide-launcher:hover { color: var(--text); background: var(--surface3); border-color: var(--accent); }
+.workspace-shell .guide-launcher svg { color: var(--accent); background: rgba(215, 164, 95, .1); }
+.guide-launcher-copy strong { font-size: 11px; }
+.guide-launcher-copy small { color: var(--text-faint); font-size: 11px; }
+.workspace-shell .guide-drawer { background: var(--bg-deep); border-color: var(--border-strong); box-shadow: 0 28px 80px rgba(0, 0, 0, .6); }
+.workspace-shell .guide-head, .workspace-shell .guide-form { background: var(--surface2); }
+.workspace-shell .guide-notice { background: var(--surface); }
+.workspace-shell .guide-transcript article { background: var(--surface2); }
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1180px) {
   .workspace-shell .nav-inner,
@@ -451,6 +471,7 @@
   .collect-primary > .form-section, .collect-secondary > .form-section { padding: 20px; }
   .workspace-shell .results-grid { grid-template-columns: 1fr 1fr; }
   .workspace-shell .runtime-console-launcher { right: 16px; bottom: 16px; }
+  .workspace-shell .guide-launcher { right: 16px; bottom: 78px; }
 }
 @media (max-width: 480px) {
   .overview-metrics,
