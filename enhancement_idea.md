@@ -1,5 +1,18 @@
 # Enhancement Ideas
 
+## Status ledger (shipped)
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| cmdc-04 + cmdc-23 + cmdc-25 (closed-loop remediation) | Shipped (solid) | `config/remediation_templates.json` (20 templates, 6 vendors), `src/TrinetraRemediationPlanner.java`, `bridge/tests/test_remediation.py`, `bridge/tests/test_remediation_pack.py` (`git apply --check` on pack fixtures, preview==validation) |
+| cmdc-07 (blast-radius graph) | Shipped (solid) | `src/TrinetraTopologyBuilder.java:blastPaths()` (`exposed_via` + `sensitive` per path), scorer `exposed_paths`, per-row expandable blast in `ResultsView.jsx` |
+| cmdc-13 (live topology map) | Shipped (config-inferred) | `GET /api/session/<name>/topology`, `frontend/src/pages/TopologyView.jsx` (SVG + zoom/filter/drag-pan, posture colors). Config-inferred subnets + CDP/LLDP; no live discovery |
+| oc-02 (partial) | Partial | Extended regex + `InterfaceInfo`/`AclEntry{src,dst,port,proto,iface}` across 6 adapters; no Tree-sitter/ANTLR grammars yet |
+| oc-04, oc-09 (partial) | Partial | Dry-run diffs + in-memory preview shipped; full autonomous loop + grounded analyst not started |
+| cmdc-01/24, cmdc-03, cmdc-05/06, cmdc-08, cmdc-10/11, cmdc-12, cmdc-14–20, oc-01, oc-03, oc-05–10 | Open | See items below |
+
+Residual caveats on shipped items: Batfish-present execution is wired but only the fail-open path is live-tested here; interactive graph is SVG (no D3/Canvas force layout).
+
 ## cmdc-01: Externally-anchored transparency log
 **Problem:** `bridge/assurance.py` signs Merkle root with local Ed25519 in `.cortex/` — host-admin can forge (`SECURITY-CLAIMS.md:14`).
 **Change:** Add Sigstore/Rekor-style append-only anchor; receipt gets `external_anchor:{ledger,tx,proof}`. Anchor only `merkle_root+chain_tip`, never raw configs.

@@ -151,6 +151,30 @@ curl -X POST http://127.0.0.1:5000/api/session/demo/train \
 # Writes to config/vendor_training_map.json (not .java); next upload re-parses correctly
 ```
 
+### `POST /api/session/<name>/devices/<device_id>/remediation-plan` — file-relative diff (no persistence)
+```bash
+curl -X POST http://127.0.0.1:5000/api/session/demo/devices/r1/remediation-plan \
+  -H 'Content-Type: application/json' \
+  -d '{"vcodes":["V-003","V-006"]}'
+# 200 -> {"plans":[{"vcode":"V-006","patch_unified_diff":"--- a/device.conf...","target_lines":[...],"guidance":"..."}],"validated_by":"java-only","source":"stored-artifact"}
+# Omit config_content to plan from the stored artifact; supply it to plan ad-hoc text. 20 templates: V-003/V-006/V-013/V-057 x Cisco/Juniper/FortiOS/PAN-OS/SONiC/AWS. Never writes the chain.
+```
+
+### `POST /api/session/<name>/devices/<device_id>/remediation-preview` — predicted rescore (in-memory)
+```bash
+curl -X POST http://127.0.0.1:5000/api/session/demo/devices/r1/remediation-preview \
+  -H 'Content-Type: application/json' \
+  -d '{"config_content":"hostname R1\nip http server\n","vcodes":["V-003"]}'
+# 200 -> {"validations":[...],"all_pass":true,"preview":{"basis":"predicted from patched baseline; not recorded to evidence chain; re-upload to confirm","before":{...},"after":{...},"delta":{...}},"validated_by":"java-only"}
+# Omit patched_config to let the server build it. Batfish attempt embedded per validation when BATFISH_URL/binary present (fail-open).
+```
+
+### `GET /api/session/<name>/topology` — subnet graph + blast paths
+```bash
+curl http://127.0.0.1:5000/api/session/demo/topology
+# 200 -> {"nodes":[{"device_id","vendor","hostname","interfaces","pass_rate","failed_controls"}],"edges":[{"a","b","subnet","via"}],"blast_paths":{...},"basis":"Exact subnets from interface IP+mask..."}
+```
+
 ### `GET /api/session/<name>/audit-report/pdf` — PDF export
 ```bash
 curl http://127.0.0.1:5000/api/session/demo/audit-report/pdf -o audit_report_demo.pdf
