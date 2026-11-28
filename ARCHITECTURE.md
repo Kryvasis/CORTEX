@@ -44,6 +44,9 @@ flowchart TB
             Baseline["Vendor-neutral SecurityBaseline"]
             Evaluate["Deterministic control evaluator"]
             Score["Manifest-driven framework scorer"]
+            Planner["Remediation planner<br/>file-relative diffs"]
+            Predictor["In-memory predicted rescore"]
+            TopoBuilder["Topology builder<br/>subnets + blast paths"]
             Native["Optional C++ network probes"]
         end
 
@@ -116,11 +119,19 @@ flowchart TB
     Score --> Finding
     Sessions --> Finding
     Finding --> Results
+    Finding -->|"exposed_paths"| Results
     Score --> Narrative
     Narrative -.->|"optional request"| Gemini
     Narrative --> PDF
     Finding --> PDF
     Static --> UI
+
+    Results -->|"stored artifact + vcodes"| Planner
+    Planner -->|"unified diff"| Results
+    Planner -->|"server-built patched"| Predictor
+    Predictor -->|"before/after/delta (predicted)"| Results
+    Sessions -->|"baselines + routes"| TopoBuilder
+    TopoBuilder -->|"nodes/edges/blast_paths"| Results
 
     Chain -->|"verify before signing"| ReceiptAPI
     Key -->|"local signature"| ReceiptAPI
@@ -196,7 +207,12 @@ flowchart LR
 4. Evidence is appended to the session chain and the deterministic scorer maps it
    to selected frameworks.
 5. Cortex presents explainable findings and generates reports from stored evidence.
-6. After chain verification, the assurance service signs a Merkle commitment with
+   Per-finding blast paths (`interface → ACL permit → subnet`) ride on the score details.
+6. On request, the remediation planner builds a `git apply`-clean unified diff from the
+   stored artifact (request-scoped, no chain write); the predictor rescores the
+   server-built patched baseline in memory and returns before/after/delta labeled
+   predicted. Batfish is additive and fail-open when `BATFISH_URL`/binary is present.
+7. After chain verification, the assurance service signs a Merkle commitment with
    the local Ed25519 assessor key.
-7. An auditor can verify the receipt signature and compare it with currently
+8. An auditor can verify the receipt signature and compare it with currently
    available session evidence.

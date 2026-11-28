@@ -12,6 +12,7 @@ import ActiveSession from './components/ActiveSession'
 import WorkspaceErrorBoundary from './components/WorkspaceErrorBoundary'
 import ActivityConsole from './components/ActivityConsole'
 import AssuranceView from './pages/AssuranceView'
+import TopologyView from './pages/TopologyView'
 import SbcDeviceView from './pages/SbcDeviceView'
 import GuideChat from './components/GuideChat'
 import { sessionSearch } from './utils/activeSession'
@@ -24,6 +25,7 @@ const NAV_ITEMS = [
   { to: '/results', label: 'Results' },
   { to: '/training', label: 'Training' },
   { to: '/devices', label: 'Devices' },
+  { to: '/topology', label: 'Topology' },
   { to: '/sbc-device', label: 'SBC device' },
   { to: '/assurance', label: 'Assurance' },
   { to: '/system', label: 'System' },
@@ -35,6 +37,7 @@ const TITLES = {
   '/results': 'Results & evidence',
   '/training': 'Training Loop',
   '/devices': 'Session Devices',
+  '/topology': 'Topology & blast-radius',
   '/sbc-device': 'Debian SBC device',
   '/dashboard': 'Overview',
   '/system': 'System Status',
@@ -120,6 +123,7 @@ function WorkspaceShell({ addToast, sessionBanner }) {
             <Route path="/results" element={<ResultsView api={API} toast={addToast} />} />
             <Route path="/training" element={<TrainingView api={API} toast={addToast} />} />
             <Route path="/devices" element={<SessionDevicesView api={API} toast={addToast} />} />
+            <Route path="/topology" element={<TopologyView api={API} toast={addToast} />} />
             <Route path="/sbc-device" element={<SbcDeviceView api={API} toast={addToast} session={selectedSession} />} />
             <Route path="/dashboard" element={<OverviewView api={API} />} />
             <Route path="/system" element={<DashboardView api={API} toast={addToast} />} />

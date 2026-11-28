@@ -1,0 +1,30 @@
+# SYNTHETIC DEMO FIXTURE ONLY - never deploy to a real device.
+# FortiOS - VULNERABLE FW1 (port2 joins 10.0.5.0/24 with R1/R2; port1 exposes telnet+http)
+config system global
+    set hostname FW1
+    set admintimeout 0
+end
+config system interface
+    edit port1
+        set ip 192.168.10.1 255.255.255.0
+        set allowaccess ping http telnet ssh
+    next
+    edit port2
+        set ip 10.0.5.3 255.255.255.0
+        set allowaccess ping https ssh
+    next
+end
+config system admin
+    edit admin
+        set password ENC SH2REDACTEDDEMOHASH
+    next
+end
+config system snmp community
+    edit 1
+        set name public
+    next
+end
+config log syslogd setting
+    set status enable
+    set server 10.0.5.10
+end

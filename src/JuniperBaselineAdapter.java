@@ -29,6 +29,54 @@ public class JuniperBaselineAdapter {
             String evidence = "L" + num + ": " + line;
             boolean isDelete = ll.startsWith("delete ");
 
+            // Hostname + interfaces + firewall (solid)
+            java.util.regex.Matcher mHost = java.util.regex.Pattern.compile("(?i)set\\s+system\\s+host-name\\s+(\\S+)").matcher(line);
+            if (mHost.find() && !isDelete && b.hostname.isEmpty()) b.hostname = mHost.group(1);
+            java.util.regex.Matcher mIfAddr = java.util.regex.Pattern.compile("(?i)set\\s+interfaces\\s+(\\S+)\\s+unit\\s+\\S+\\s+family\\s+inet\\s+address\\s+(\\d+\\.\\d+\\.\\d+\\.\\d+)/(\\d+)").matcher(line);
+            if (mIfAddr.find() && !isDelete) {
+                String ifn = mIfAddr.group(1); String ip = mIfAddr.group(2); String pfx = mIfAddr.group(3);
+                SecurityBaseline.InterfaceInfo found = null;
+                for (SecurityBaseline.InterfaceInfo ii : b.interfaces) if (ii.name.equals(ifn)) { found = ii; break; }
+                if (found == null) { found = new SecurityBaseline.InterfaceInfo(); found.name = ifn; b.interfaces.add(found); }
+                found.ip = ip; found.mask = pfx; found.evidence.add(evidence);
+            }
+            // firewall filter term: set firewall family inet filter NAME term T from ... / then accept|discard + port
+            java.util.regex.Matcher mFw = java.util.regex.Pattern.compile("(?i)set\\s+firewall\\s+family\\s+inet\\s+filter\\s+(\\S+)\\s+term\\s+(\\S+)\\s+(from|then)\\s+(.*)").matcher(line);
+            if (mFw.find() && !isDelete) {
+                String fname = mFw.group(1) + ":" + mFw.group(2);
+                boolean exists = false;
+                for (SecurityBaseline.Acl.AclEntry ae : b.acl.entries) if (fname.equals(ae.name)) { exists = true; break; }
+                if (!exists) {
+                    SecurityBaseline.Acl.AclEntry ae = new SecurityBaseline.Acl.AclEntry();
+                    ae.name = fname; ae.type = "extended"; ae.action = "unknown"; ae.evidence = evidence;
+                    b.acl.entries.add(ae); b.acl.hasGranularAcls = true; b.acl.evidence.add(evidence);
+                }
+            }
+            java.util.regex.Matcher mFwAct = java.util.regex.Pattern.compile("(?i)set\\s+firewall\\s+family\\s+inet\\s+filter\\s+(\\S+)\\s+term\\s+(\\S+)\\s+then\\s+(accept|discard|reject)").matcher(line);
+            if (mFwAct.find() && !isDelete) {
+                String fname = mFwAct.group(1) + ":" + mFwAct.group(2);
+                for (SecurityBaseline.Acl.AclEntry ae : b.acl.entries) if (fname.equals(ae.name)) {
+                    ae.action = mFwAct.group(3).equalsIgnoreCase("accept") ? "permit" : "deny";
+                    ae.evidence = evidence;
+                }
+            }
+            java.util.regex.Matcher mFwPort = java.util.regex.Pattern.compile("(?i)destination-port\\s+(\\S+)").matcher(line);
+            if (mFwPort.find() && !isDelete) {
+                // attach to most recent filter entry in this session parse
+                if (!b.acl.entries.isEmpty()) {
+                    SecurityBaseline.Acl.AclEntry last = b.acl.entries.get(b.acl.entries.size() - 1);
+                    if (last.port.isEmpty()) last.port = mFwPort.group(1);
+                }
+            }
+
+            // LLDP/CDP neighbors (solid topology signal)
+            java.util.regex.Matcher mNbr = java.util.regex.Pattern.compile("(?i)(?:lldp|cdp).*?neighbor[^\\n]*?(\\S+)").matcher(line);
+            if (mNbr.find() && !isDelete) {
+                SecurityBaseline.RouteInfo rn = new SecurityBaseline.RouteInfo();
+                rn.dst = "neighbor:" + mNbr.group(1); rn.nexthop = "lldp"; rn.evidence = evidence;
+                b.routes.add(rn);
+            }
+
             // SSH service
             if (ll.contains("system services ssh")) {
                 if (isDelete) {
@@ -139,8 +187,8 @@ public class JuniperBaselineAdapter {
             // Syslog
             if (ll.contains("set system syslog") && !isDelete) {
                 b.logging.enabled = true;
-                Matcher mHost = Pattern.compile("set\\s+system\\s+syslog\\s+host\\s+(\\S+)", Pattern.CASE_INSENSITIVE).matcher(line);
-                if (mHost.find()) b.logging.hosts.add(mHost.group(1));
+                Matcher mSysHost = Pattern.compile("set\\s+system\\s+syslog\\s+host\\s+(\\S+)", Pattern.CASE_INSENSITIVE).matcher(line);
+                if (mSysHost.find()) b.logging.hosts.add(mSysHost.group(1));
                 b.logging.evidence.add(evidence);
                 b.evidenceLines.add(evidence);
             }

@@ -38,10 +38,11 @@ TRINETRA_BRIDGE_PORT=5001 make start
 2. Upload one or many sanitized configuration files, or collect from an explicitly authorized target.
 3. Detect vendor and OS metadata, normalize supported evidence, and preserve source provenance.
 4. Evaluate deterministic checks and keep `pass`, `fail`, `manual_review`, `not_tested`, and `error` distinct.
-5. Review explainable findings, framework mappings, evidence gaps, severity, and remediation guidance.
-6. Propose recognition rules for unknown syntax. Drafts remain inert until a different reviewer approves them.
-7. Compare successive device observations, export reports, and generate a signed integrity receipt after chain verification.
-8. Open Assurance to inspect executable coverage, vendor depth, accuracy status, and trust boundaries.
+5. Review explainable findings, framework mappings, evidence gaps, severity, remediation guidance, and per-finding blast paths (`exposed_via`).
+6. Generate file-relative remediation diffs and predicted score previews from stored evidence — review a patch, never auto-apply — then re-upload the corrected file to record a new assessment.
+7. Propose recognition rules for unknown syntax. Drafts remain inert until a different reviewer approves them.
+8. Compare successive device observations, inspect subnet topology, export reports, and generate a signed integrity receipt after chain verification.
+9. Open Assurance to inspect executable coverage, vendor depth, accuracy status, and trust boundaries.
 
 ## Optional Debian-based SBC workflow
 
@@ -69,6 +70,8 @@ Flask validation and orchestration bridge
 Java evidence, session, parser, scoring and report engine
         │
         ├── vendor adapters and governed rule map
+        ├── remediation planner (file-relative diffs, in-memory predicted rescore)
+        ├── topology builder (exact subnets, CDP/LLDP edges, blast paths)
         ├── append-linked assessment evidence
         └── optional native network probes
 ```
@@ -194,8 +197,11 @@ make doctor
 | POST | `/api/session/<name>/upload-config` | Ingest uploaded configuration |
 | POST | `/api/session/<name>/fetch-config` | Authorized thin collection into the same ingestion path |
 | GET | `/api/session/<name>/devices` | List session devices |
-| GET | `/api/session/<name>/score` | Deterministic framework score |
+| GET | `/api/session/<name>/score` | Deterministic framework score (details carry `exposed_paths`) |
 | GET | `/api/session/<name>/compare` | Compare recent device observations |
+| POST | `/api/session/<name>/devices/<device_id>/remediation-plan` | File-relative unified diff from stored or supplied config (no persistence, no chain write) |
+| POST | `/api/session/<name>/devices/<device_id>/remediation-preview` | In-memory predicted before/after/delta; server-builds patched when omitted |
+| GET | `/api/session/<name>/topology` | Subnet graph, CDP/LLDP edges, per-device blast paths |
 | GET | `/api/session/<name>/audit-report/pdf` | Export session PDF |
 | GET | `/api/session/<name>/devices/<device_id>/pdf` | Export per-device PDF |
 | POST | `/api/session/<name>/train` | Propose a governed training rule |
@@ -218,16 +224,19 @@ Use [DEMO_SCRIPT.md](DEMO_SCRIPT.md) for the judge-facing flow. The strongest fo
 
 1. Upload a mixed-vendor batch.
 2. Open one explainable confirmed risk and its source evidence.
-3. Save an unknown command as a draft, show self-approval rejection, then activate it with a second reviewer.
-4. Upload a corrected device version and show posture comparison.
-5. Generate and verify an integrity receipt in the UI, then run `tools/verify_receipt.py` outside the app.
-6. Modify the receipt and show both UI and CLI verification fail.
-7. Close on Assurance, clearly separating implemented coverage, synthetic regression consistency and unmeasured accuracy.
+3. Show View diff on the failing row, Preview score, then re-upload the corrected file and show posture comparison.
+4. Open Topology for subnet links and blast paths.
+5. Save an unknown command as a draft, show self-approval rejection, then activate it with a second reviewer.
+6. Generate and verify an integrity receipt in the UI, then run `tools/verify_receipt.py` outside the app.
+7. Modify the receipt and show both UI and CLI verification fail.
+8. Close on Assurance, clearly separating implemented coverage, synthetic regression consistency, unmeasured accuracy and external anchoring.
 
 ## Current limitations
 
 - No independently labelled production accuracy result is included.
-- Vendor semantic depth is uneven and production validation remains outstanding.
+- Vendor semantic depth is uneven and production validation remains outstanding. Remediation planning covers V-003/V-006/V-013/V-057 across Cisco/Juniper/FortiOS/PAN-OS/SONiC/AWS (20 templates); other controls remain guidance text.
+- Batfish validation is additive and fail-open: it executes only when `BATFISH_URL` or a `batfish` binary is present, otherwise the Java re-parse gate is authoritative.
+- Topology and blast paths are inferred from uploaded configs (interface IP/mask, CDP/LLDP signals, ACL permits), not live discovery or reachability proofs.
 - No external ledger anchor is configured; the detached verifier is not an anchor.
 - Local mode has no multi-user authentication, RBAC or tenant isolation. Optional HMAC reviewer tokens protect only training-rule activation.
 - Evidence encryption at rest and managed key storage are not implemented.

@@ -57,12 +57,36 @@ public class FortiGateBaselineAdapter {
                 currentEdit = "";
             }
 
-            // Interface allowaccess — maps to telnet/http/ssh
+            // Interface allowaccess — maps to telnet/http/ssh + topology record
             if (ll.contains("set allowaccess")) {
                 String scope = inSystemInterface && !currentEdit.isBlank()
                     ? currentEdit : "line-" + num;
                 interfaceAccess.put(scope, ll);
                 interfaceAccessEvidence.put(scope, evidence);
+                // topology: ensure InterfaceInfo exists
+                SecurityBaseline.InterfaceInfo found = null;
+                for (SecurityBaseline.InterfaceInfo ii : b.interfaces) if (ii.name.equalsIgnoreCase(scope)) { found = ii; break; }
+                if (found == null && !scope.startsWith("line-")) {
+                    found = new SecurityBaseline.InterfaceInfo(); found.name = scope; b.interfaces.add(found);
+                }
+                if (found != null) {
+                    for (String tok : new String[]{"ping","https","ssh","http","telnet","snmp","fgfm"}) {
+                        if (ll.contains(tok) && !found.allowaccess.contains(tok)) found.allowaccess.add(tok);
+                    }
+                    found.evidence.add(evidence);
+                }
+            }
+            // FortiOS interface IP + hostname
+            if (ll.contains("set hostname") && b.hostname.isEmpty()) {
+                java.util.regex.Matcher mh = java.util.regex.Pattern.compile("(?i)set\\s+hostname\\s+(\\S+)").matcher(line);
+                if (mh.find()) b.hostname = mh.group(1).replace("\"","");
+            }
+            if (inSystemInterface && !currentEdit.isBlank()) {
+                SecurityBaseline.InterfaceInfo found = null;
+                for (SecurityBaseline.InterfaceInfo ii : b.interfaces) if (ii.name.equalsIgnoreCase(currentEdit)) { found = ii; break; }
+                if (found == null) { found = new SecurityBaseline.InterfaceInfo(); found.name = currentEdit; b.interfaces.add(found); }
+                java.util.regex.Matcher mip = java.util.regex.Pattern.compile("set\\s+ip\\s+(\\d+\\.\\d+\\.\\d+\\.\\d+)\\s+(\\d+\\.\\d+\\.\\d+\\.\\d+)").matcher(ll);
+                if (mip.find() && found.ip.isEmpty()) { found.ip = mip.group(1); found.mask = mip.group(2); found.evidence.add(evidence); }
             }
 
             // Config system global — idle timeout

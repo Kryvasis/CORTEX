@@ -1,0 +1,38 @@
+{
+  "_comment": "SYNTHETIC DEMO FIXTURE ONLY - never apply to a real AWS account. ENI joins 10.0.5.0/24.",
+  "SecurityGroups": [
+    {
+      "GroupId": "sg-demo123",
+      "GroupName": "demo-vuln-sg",
+      "VpcId": "vpc-demo",
+      "IpPermissions": [
+        {
+          "IpProtocol": "tcp",
+          "FromPort": 23,
+          "ToPort": 23,
+          "IpRanges": [{ "CidrIp": "0.0.0.0/0" }]
+        },
+        {
+          "IpProtocol": "tcp",
+          "FromPort": 80,
+          "ToPort": 80,
+          "IpRanges": [{ "CidrIp": "0.0.0.0/0" }]
+        },
+        {
+          "IpProtocol": "tcp",
+          "FromPort": 22,
+          "ToPort": 22,
+          "IpRanges": [{ "CidrIp": "10.0.0.0/16" }]
+        }
+      ]
+    }
+  ],
+  "NetworkInterfaces": [
+    {
+      "NetworkInterfaceId": "eni-demo",
+      "SubnetId": "subnet-demo-10-0-5",
+      "VpcId": "vpc-demo",
+      "PrivateIpAddress": "10.0.5.9"
+    }
+  ]
+}

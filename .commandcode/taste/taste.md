@@ -1,0 +1,1 @@
+- Prefers enhancement ideas in enhancement_idea.md to be tagged with `cmdc-` prefix (e.g., cmdc-01) rather than `oc-`. Confidence: 0.88

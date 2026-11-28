@@ -1,0 +1,9 @@
+# SYNTHETIC DEMO FIXTURE ONLY - never deploy to a real device.
+# JUNOS - VULNERABLE J1 on isolated subnet 10.9.0.0/24 (no subnet edge expected)
+set system host-name J1
+set interfaces ge-0/0/0 unit 0 family inet address 10.9.0.1/24
+set system services telnet
+set system services ssh protocol-version v2
+set system login user admin authentication plain-text-password
+set snmp community private authorization read-only
+set system syslog host 10.9.0.10 any any

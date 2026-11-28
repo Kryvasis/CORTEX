@@ -1,0 +1,25 @@
+! SYNTHETIC DEMO FIXTURE ONLY - never deploy to a real device.
+! Cisco IOS XE - HARDENED contrast device R2 (same 10.0.5.0/24 subnet as R1)
+hostname R2
+!
+interface Gi0/1
+ ip address 10.0.5.2 255.255.255.0
+!
+no ip http server
+ip ssh version 2
+service password-encryption
+aaa new-model
+enable secret $9$REDACTED-DEMO-HASH
+username admin privilege 15 secret $9$REDACTED-DEMO-HASH
+!
+line vty 0 4
+ transport input ssh
+ exec-timeout 5 0
+ login local
+!
+! Pasted `show cdp neighbors detail` output (topology-link signal only)
+Device ID: R1
+Interface: Gi0/1, Port ID (outgoing port): Gi0/0
+Version: Cisco IOS Software, C3750 Software
+!
+end

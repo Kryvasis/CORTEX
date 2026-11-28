@@ -1,0 +1,32 @@
+! SYNTHETIC DEMO FIXTURE ONLY - never deploy to a real device.
+! Cisco IOS XE - VULNERABLE device R1 (pairs with r2-cisco-vuln.txt + r3-fortigate-vuln.txt on 10.0.5.0/24)
+hostname R1
+!
+interface Gi0/0
+ ip address 10.0.5.1 255.255.255.0
+ ip access-group 101 in
+!
+interface Gi0/1
+ ip address 192.168.20.1 255.255.255.0
+!
+ip http server
+ip ssh version 1
+snmp-server community public RO
+snmp-server community private RW
+enable password demo123
+username admin privilege 15 password demo123
+!
+access-list 101 permit tcp any any eq telnet
+access-list 101 permit tcp any any eq www
+!
+line vty 0 4
+ transport input telnet
+ exec-timeout 0 0
+ login local
+!
+! Pasted `show cdp neighbors detail` output (topology-link signal only; shows as unrecognized, not scored)
+Device ID: R2
+Interface: Gi0/0, Port ID (outgoing port): Gi0/1
+Version: Cisco IOS Software, C3750 Software
+!
+end
