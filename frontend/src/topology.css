@@ -5,10 +5,23 @@
    reserved for operator attention, red for sensitive exposure. One entrance
    sequence answers data load; the global reduced-motion kill covers it. */
 
-/* Shared SVG type */
+/* Shared SVG type: haloed labels stay legible where they cross rings,
+   links, and node edges. Dark-on-light labels (core text, posture value)
+   are exempt — they already sit on solid fills. */
 .topo-svg text,
 .onion-svg text {
   user-select: none;
+}
+
+.topo-node-name,
+.topo-node-sub,
+.topo-tag,
+.onion-node-label,
+.onion-node-sub,
+.onion-ring-label {
+  paint-order: stroke;
+  stroke: var(--bg-deep);
+  stroke-width: 3px;
 }
 
 .topo-tag {
@@ -83,6 +96,7 @@
 }
 
 .topo-link {
+  fill: none;
   stroke: var(--border-strong);
   stroke-width: 1.5;
   opacity: 0;
@@ -335,6 +349,7 @@
   top: 16px;
   max-height: calc(100vh - 32px);
   overflow: auto;
+  animation: topo-fade 180ms ease-out;
 }
 
 .topo-inspector .inspector-id {
@@ -371,6 +386,35 @@
 .topo-legend,
 .topo-devices {
   margin: 0 0 12px;
+}
+
+.topo-link-key {
+  position: relative;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.topo-link-key::before,
+.topo-link-key::after {
+  content: '';
+  position: absolute;
+  background: var(--border-strong);
+}
+
+.topo-link-key::before {
+  left: 1px;
+  top: 50%;
+  width: 5px;
+  height: 2px;
+}
+
+.topo-link-key::after {
+  left: 6px;
+  top: 2px;
+  width: 2px;
+  height: 8px;
 }
 
 .topo-devices ul {
@@ -483,4 +527,81 @@
     position: static;
     max-height: none;
   }
+}
+
+/* Hover ripple: expanding ring that traces recorded blast links only.
+   Unlinked nodes never light, no matter how close the ring passes.
+   A soft translucent disc trails the ring front for depth. */
+.onion-ripple {
+  fill: none;
+  stroke: var(--red);
+  stroke-width: 2;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: onion-ripple linear forwards;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--red) 65%, transparent));
+}
+
+@keyframes onion-ripple {
+  from { transform: scale(.04); opacity: .7; }
+  to { transform: scale(1); opacity: 0; }
+}
+
+.onion-ripple-shadow {
+  fill: var(--red);
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: onion-ripple-shadow linear forwards;
+  pointer-events: none;
+}
+
+@keyframes onion-ripple-shadow {
+  from { transform: scale(.04); opacity: .14; }
+  to { transform: scale(1); opacity: 0; }
+}
+
+.hit-halo {
+  fill: none;
+  stroke: var(--red);
+  stroke-width: 2;
+  opacity: 0;
+  transition: opacity 160ms;
+  pointer-events: none;
+}
+
+.onion-node.is-hit .hit-halo,
+.onion-core.is-hit .hit-halo {
+  opacity: .9;
+}
+
+.onion-node.is-hit > circle.node-disc,
+.onion-core.is-hit > circle.node-disc {
+  stroke: var(--red);
+}
+
+.onion-swatch.swatch-ripple {
+  border-style: solid;
+  border-color: var(--red);
+  position: relative;
+}
+
+.onion-swatch.swatch-ripple::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border: 1px solid var(--red);
+  border-radius: 50%;
+}
+
+.onion-hint {
+  margin: 8px 0 0;
+}
+
+/* Orb lighting: static radial shade + offset gloss turn flat nodes into
+   spheres without new libraries or animation (motion-safe by construction). */
+.orb-shade,
+.orb-gloss {
+  pointer-events: none;
 }

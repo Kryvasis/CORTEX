@@ -1,9 +1,9 @@
-import { useState, useMemo, useEffect, useRef, forwardRef } from 'react'
+import { useState, useMemo, useEffect, useRef, useCallback, forwardRef } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
 import SceneHeader from '../components/SceneHeader'
 import { validSession } from '../utils/activeSession'
-import { computeBlastLayers, RING_META } from '../utils/blastLayers'
-import { deviceRole, sortDevices, layoutGraph, fitZoom, matchDevice } from '../utils/topologyLayout'
+import { computeBlastLayers, computeRippleWaves, RING_META } from '../utils/blastLayers'
+import { deviceRole, sortDevices, layoutGraph, fitZoom, matchDevice, elbowPath, nodeBoxes, placeEdgeTag } from '../utils/topologyLayout'
 import '../topology.css'
 
 const color = r => r < 0 ? 'var(--text-faint)' : r >= 80 ? 'var(--green)' : r >= 50 ? 'var(--accent)' : 'var(--red)'
@@ -67,11 +67,13 @@ export default function TopologyView({ api, toast }) {
   const W = 760
   const rows = Math.max(1, Math.ceil(nodes.length / 3));
   const H = Math.max(280, rows * 140 + 140);
-  const pos = id => {
+  const pos = useCallback(id => {
     const g = grid[id] || { x: 170, y: 80 };
     const o = offsets[id] || { x: 0, y: 0 };
     return { x: g.x + o.x, y: g.y + o.y };
-  };
+  }, [grid, offsets]);
+  const posById = useMemo(() => { const m = {}; for (const n of nodes) m[n.device_id] = pos(n.device_id); return m; }, [nodes, pos]);
+  const labelBoxes = useMemo(() => nodeBoxes(nodes, posById), [nodes, posById]);
 
   const selected = allNodes.find(n => n.device_id === selectedId) || null;
   const neighborIds = useMemo(() => {
@@ -126,9 +128,16 @@ export default function TopologyView({ api, toast }) {
     setOffsets(prev => ({ ...prev, [id]: { x: ox, y: oy } }));
   }
   function onNodePointerUp(e, id) {
+    // Selection happens in onClick (single path); keep dragRef so a drag
+    // followed by release does not also count as a click.
+    const d = dragRef.current;
+    if (!d || d.id !== id) dragRef.current = null;
+  }
+  function onNodeClick(e, id) {
     const d = dragRef.current;
     dragRef.current = null;
-    if (d && d.id === id && !d.moved) select(selectedId === id ? '' : id);
+    if (d && d.id === id && d.moved) return; // was a drag, not a click
+    select(selectedId === id ? '' : id);
   }
   function onNodeKey(e, id) {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(selectedId === id ? '' : id); }
@@ -169,29 +178,40 @@ export default function TopologyView({ api, toast }) {
               <li><span className="onion-swatch"><DeviceGlyph role="generic" size={12} /></span> generic — role not recorded</li>
               <li><span className="onion-swatch" style={{ background: 'var(--green)' }} /> passing posture</li>
               <li><span className="onion-swatch" style={{ background: 'var(--red)' }} /> failing posture</li>
+              <li><span className="onion-swatch topo-link-key" aria-hidden="true" /> elbow link — protocol · subnet or neighbor</li>
             </ul>
-            <p className="field-help">Roles come from the vendor family only. Cisco, Juniper and others stay generic: the product records no role evidence for them. Edge labels appear for the selected device only; hover any edge for protocol detail.</p>
+            <p className="field-help">Roles come from the vendor family only. Cisco, Juniper and others stay generic: the product records no role evidence for them. Edge labels name the protocol and connection type (subnet co-membership or neighbor discovery); port labels appear for the selected device only. Hover any edge for protocol detail.</p>
           </details>
           <details className="topo-devices"><summary>Device list ({nodes.length}) — keyboard route to every node</summary>
             <ul>{nodes.map(n => <li key={n.device_id}><button type="button" aria-pressed={selectedId === n.device_id} onClick={() => select(n.device_id)}>{n.device_id}{n.hostname ? ` (${n.hostname})` : ''} · {n.vendor} · {(n.failed_controls || []).length ? `${n.failed_controls.length} fails` : 'no fails'}</button></li>)}</ul>
           </details>
           <div className="topology-viewport" ref={viewportRef} onMouseDown={e => { const el = e.currentTarget; if (e.target.closest('.topo-node')) return; el.dataset.drag = '1'; el.dataset.x = e.clientX; el.dataset.y = e.clientY; el.dataset.sl = el.scrollLeft; el.dataset.st = el.scrollTop }} onMouseMove={e => { const el = e.currentTarget; if (el.dataset.drag !== '1') return; el.scrollLeft = (+el.dataset.sl) - (e.clientX - (+el.dataset.x)); el.scrollTop = (+el.dataset.st) - (e.clientY - (+el.dataset.y)) }} onMouseUp={e => { e.currentTarget.dataset.drag = '0' }} onMouseLeave={e => { e.currentTarget.dataset.drag = '0' }}>
             <svg width={W * zoom} height={H * zoom} className="topo-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Device subnet graph" style={{ maxWidth: 760 * zoom }}>
-              {visibleEdges.map((ed, i) => {
+              {(() => { const seenTag = new Set(); const placedTags = []; return visibleEdges.map((ed, i) => {
                 const a = pos(ed.a);
                 const bPos = ed.b && shown.has(ed.b) ? pos(ed.b) : null;
                 if (!bPos && !ed.unresolved) return null;
                 const end = bPos || { x: a.x + 90, y: a.y - 60 };
+                const route = elbowPath(a, end);
+                const anchor = placeEdgeTag(a, end, route.horizontalFirst, labelBoxes, placedTags);
                 const incident = !!selectedId && (ed.a === selectedId || ed.b === selectedId);
                 const dim = selectedId && !incident;
+                const proto = ed.protocol || (ed.subnet ? 'IPv4' : 'CDP/LLDP');
+                const kind = ed.subnet ? 'subnet' : 'neighbor';
                 const members = (ed.members || []).filter(m => m.startsWith(selectedId + ':')).map(m => m.split(':')[1]);
-                const tag = incident ? short(members.join(', ') || ed.subnet || ed.via.split(' (')[0], 28) : '';
+                let tag = '';
+                if (incident) {
+                  tag = members.length ? `${members.join(', ')} · ${proto}` : `${proto} · ${ed.subnet || kind}`;
+                } else {
+                  const key = `${proto} ${kind === 'subnet' ? ed.subnet : kind}`;
+                  if (!seenTag.has(key)) { seenTag.add(key); tag = key; }
+                }
                 return <g key={i} className={dim ? 'topo-edge-dim' : undefined}>
                   <title>{`${ed.a} → ${ed.b || '?'} · ${ed.protocol || 'protocol not recorded'}${ed.protocol_detail ? ` — ${ed.protocol_detail}` : ''} · ${ed.subnet || ed.via}`}</title>
-                  <line className="topo-link" style={{ animationDelay: `${Math.min(i, 12) * 15}ms` }} x1={a.x} y1={a.y} x2={end.x} y2={end.y} strokeDasharray={ed.unresolved && !bPos ? '5 4' : undefined} />
-                  {tag && <text className="topo-tag" x={(a.x + end.x) / 2} y={(a.y + end.y) / 2 - 8}>{tag}</text>}
+                  <path className="topo-link" style={{ animationDelay: `${Math.min(i, 12) * 15}ms` }} d={route.d} strokeDasharray={ed.unresolved && !bPos ? '5 4' : undefined} />
+                  {tag && <text className="topo-tag" x={anchor.x} y={anchor.y} textAnchor={anchor.anchor}>{short(tag, 30)}</text>}
                 </g>;
-              })}
+              }); })()}
               {nodes.map(n => {
                 const p = pos(n.device_id);
                 const role = deviceRole(n.vendor);
@@ -203,7 +223,7 @@ export default function TopologyView({ api, toast }) {
                   className={`topo-cell${isSel ? ' is-selected' : ''}${dim ? ' is-dim' : ''}${q && hit ? ' is-match' : ''}`}
                   tabIndex={0} role="button" aria-pressed={isSel}
                   aria-label={`${n.device_id}${n.hostname ? `, ${n.hostname}` : ''}, ${ROLE_LABEL[role]}${role === 'generic' ? ', role not recorded' : ''}, ${n.vendor}, ${n.pass_rate < 0 ? 'unscored' : n.pass_rate + '% pass'}, ${(n.failed_controls || []).join(', ') || 'no failing controls'}`}
-                  onClick={() => select(isSel ? '' : n.device_id)}
+                  onClick={e => onNodeClick(e, n.device_id)}
                   onKeyDown={e => onNodeKey(e, n.device_id)}
                   onPointerDown={e => onNodePointerDown(e, n.device_id)}
                   onPointerMove={e => onNodePointerMove(e, n.device_id)}
@@ -220,7 +240,7 @@ export default function TopologyView({ api, toast }) {
           </div>
           <p className="field-help">zoom {zoom}x · drag background to pan, drag a node to arrange · ports label the selected device only</p>
         </section>
-        <DeviceInspector ref={inspectorRef} node={selected} blast={blast} onViewBlast={viewBlast} onClose={() => select('')} />
+        <DeviceInspector key={selectedId || 'none'} ref={inspectorRef} node={selected} blast={blast} onViewBlast={viewBlast} onClose={() => select('')} />
       </div>
       <section className="card topology-paths" aria-labelledby="topology-paths-heading">
         <div className="section-heading section-heading-compact"><div><h2 id="topology-paths-heading">Blast paths</h2><p>Each line traces an interface or ACL rule to a failing control. Protocol tags explain the transport before the rule text.</p></div></div>
@@ -317,6 +337,33 @@ function BlastOnion({ topo, blast, focus, onInspect }) {
   useEffect(() => {
     if (focus && focus.nonce) { setDev(focus.device); setCode(focus.vcode); }
   }, [focus]);
+  const [ripple, setRipple] = useState(null);
+  const [litKeys, setLitKeys] = useState([]);
+  const rippleTimers = useRef([]);
+  const waveSeq = useRef(0);
+  const [reducedMotion] = useState(() => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const stopRipple = () => { rippleTimers.current.forEach(clearTimeout); rippleTimers.current = []; setRipple(null); setLitKeys([]); };
+  useEffect(() => () => { rippleTimers.current.forEach(clearTimeout); rippleTimers.current = []; }, []);
+  const startRipple = (key) => {
+    rippleTimers.current.forEach(clearTimeout);
+    rippleTimers.current = [];
+    if (!g || g.error) return;
+    const posObj = {};
+    nodePos.forEach((v, k) => { posObj[k] = v; });
+    const ab = g.links.map(l => ({ a: ref(l), b: refTo(l) }));
+    const plan = computeRippleWaves(posObj, ab, key);
+    if (reducedMotion) { setLitKeys(plan.hits.map(h => h.key)); setRipple({ id: ++waveSeq.current, key, waves: [] }); return; }
+    waveSeq.current += 1;
+    setRipple({ id: waveSeq.current, key, waves: plan.waves });
+    setLitKeys([]);
+    plan.hits.forEach(h => {
+      rippleTimers.current.push(setTimeout(() => {
+        setLitKeys(prev => (prev.includes(h.key) ? prev : [...prev, h.key]));
+      }, h.atMs));
+    });
+  };
+  const hoverProps = key => ({ onMouseEnter: () => startRipple(key), onMouseLeave: stopRipple, onFocus: () => startRipple(key), onBlur: stopRipple });
+  const isLit = k => litKeys.includes(k);
   const deviceId = dev || (withFails[0] && withFails[0].device_id) || '';
   const device = (topo.nodes || []).find(n => n.device_id === deviceId);
   const codes = device ? (device.failed_controls || []).filter(c => ((blast || {})[deviceId] || {})[c]) : [];
@@ -353,7 +400,9 @@ function BlastOnion({ topo, blast, focus, onInspect }) {
       <li><span className="onion-swatch swatch-subnet" /> subnet ring</li>
       <li><span className="onion-swatch swatch-peer" /> co-subnet peer (derived)</li>
       <li><span className="onion-swatch swatch-cdp" /> CDP/LLDP peer (derived)</li>
+      <li><span className="onion-swatch swatch-ripple" /> hover ripple = traced blast radius</li>
     </ul>
+    <p className="field-help onion-hint">Hover or focus any node to trace its ripple along recorded links. Linked nodes flash red on contact, then re-emit once.</p>
     <div className="assessment-toolbar">
       <label>Device<select value={deviceId} onChange={e => { setDev(e.target.value); setCode('') }}>{withFails.map(n => <option key={n.device_id} value={n.device_id}>{n.device_id} ({(n.failed_controls || []).length} fails)</option>)}</select></label>
       <label>Control<select value={vcode} onChange={e => setCode(e.target.value)}>{codes.map(c => <option key={c} value={c}>{c}</option>)}</select></label>
@@ -364,13 +413,25 @@ function BlastOnion({ topo, blast, focus, onInspect }) {
       <p className="field-help onion-notice">{g.core.device_id}{g.core.hostname ? ` (${g.core.hostname})` : ''} · <span className="badge badge-info">{g.core.vcode}</span> · {g.core.failing ? 'recorded fail' : 'not a recorded fail'} · rings show {g.totals.l1.visible}/{g.totals.l1.total} exposures, {g.totals.l2.visible}/{g.totals.l2.total} subnets, {g.totals.l3.visible}/{g.totals.l3.total} peers · {g.notice}</p>
       <div className="onion-viewport">
         <svg width="100%" className="onion-svg" viewBox={`0 0 ${SZ} ${SZ}`} role="img" aria-label={`Blast layers for ${deviceId} ${vcode}`} style={{ maxWidth: 720 }}>
+          <defs>
+            <radialGradient id="orbShade" cx="50%" cy="42%" r="65%">
+              <stop offset="0%" stopColor="#000" stopOpacity="0" />
+              <stop offset="68%" stopColor="#000" stopOpacity="0" />
+              <stop offset="100%" stopColor="#000" stopOpacity="0.5" />
+            </radialGradient>
+            <radialGradient id="orbGloss" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#fff" stopOpacity="0.7" />
+              <stop offset="60%" stopColor="#fff" stopOpacity="0" />
+            </radialGradient>
+          </defs>
           {[1, 2, 3].map(r => <circle key={r} className="onion-ring" pathLength={1} style={{ animationDelay: `${r * 60}ms` }} cx={C} cy={C} r={RING_R[r]} />)}
           {[1, 2, 3].map(r => { const lx = C + (RING_R[r] + 16) * Math.cos(-0.6); const ly = C + (RING_R[r] + 16) * Math.sin(-0.6); return <text key={r} className="onion-ring-label" x={lx} y={ly}>{RING_META[r - 1].label.split(' (')[0]}{RING_META[r - 1].derived ? ' · derived' : ''}</text> })}
+          {ripple && ripple.waves.map(w => <g key={`${ripple.id}-${w.id}`}><circle className="onion-ripple-shadow" cx={w.cx} cy={w.cy} r={w.rMax} style={{ animationDuration: `${w.durMs}ms`, animationDelay: `${w.delayMs}ms` }} /><circle className="onion-ripple" cx={w.cx} cy={w.cy} r={w.rMax} style={{ animationDuration: `${w.durMs}ms`, animationDelay: `${w.delayMs}ms` }} /></g>)}
           {g.links.map((l, i) => { const a = pt(ref(l)); const b = pt(refTo(l)); return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="onion-link" style={{ animationDelay: `${150 + i * 15}ms` }} strokeDasharray={l.dashed || (l.fl === 1) ? '5 4' : undefined} /> })}
-          <g className="onion-core" style={{ animationDelay: '80ms' }}><circle cx={C} cy={C} r={30} fill="var(--text)" stroke="var(--text)" strokeWidth={2} /><text className="onion-core-id" x={C} y={C - 2} textAnchor="middle">{short(g.core.device_id, 12)}</text><text className="onion-core-code" x={C} y={C + 13} textAnchor="middle">{g.core.vcode}</text></g>
-          {g.rings[0].map((n, i) => { const p = pt(`0-${i}`); return <g key={n.id} className="onion-node" style={{ animationDelay: `${180 + i * 20}ms` }}><title>{`${n.label} · ${n.sub}`}</title><circle cx={p.x} cy={p.y} r={20} fill={n.sensitive ? 'var(--red)' : 'var(--surface3)'} stroke="var(--border-strong)" strokeWidth={2} /><text className="onion-node-label" x={p.x} y={p.y + 34} textAnchor="middle">{short(n.label, 14)}</text></g> })}
-          {g.rings[1].map((n, i) => { const p = pt(`1-${i}`); return <g key={n.id} className="onion-node" style={{ animationDelay: `${220 + i * 20}ms` }}><title>{n.subnet}</title><circle cx={p.x} cy={p.y} r={20} fill={n.internet ? 'var(--red)' : 'var(--surface2)'} stroke="var(--border-strong)" strokeWidth={2} /><text className="onion-node-sub" x={p.x} y={p.y + 34} textAnchor="middle">{short(n.subnet, 18)}</text></g> })}
-          {g.rings[2].map((n, i) => { const p = pt(`2-${i}`); const clickable = !!(n.device_id && deviceExists(topo, n.device_id)); return <g key={n.id} className={`onion-node${clickable ? ' is-clickable' : ''}`} style={{ animationDelay: `${260 + i * 20}ms` }} tabIndex={clickable ? 0 : undefined} role={clickable ? 'button' : undefined} aria-label={clickable ? `Inspect ${n.label}` : undefined} onClick={clickable ? () => onInspect(n.device_id) : undefined} onKeyDown={clickable ? (e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onInspect(n.device_id); } }) : undefined}><title>{`${n.label} · ${n.via}`}</title><circle cx={p.x} cy={p.y} r={22} fill={color(n.pass_rate)} stroke={n.unresolved ? 'var(--accent)' : 'var(--text)'} strokeWidth={2} strokeDasharray={n.dashed ? '5 3' : undefined} /><text className="onion-node-label" x={p.x} y={p.y + 36} textAnchor="middle">{short(n.device_id || n.label, 14)}</text></g> })}
+          <g className={`onion-core${isLit('core') ? ' is-hit' : ''}`} style={{ animationDelay: '80ms' }} tabIndex={0} {...hoverProps('core')}><title>Blast origin — hover to trace its ripple</title><circle className="node-disc" cx={C} cy={C} r={30} fill="var(--text)" stroke="var(--text)" strokeWidth={2} /><circle className="orb-shade" cx={C} cy={C} r={30} fill="url(#orbShade)" pointerEvents="none" /><circle className="orb-gloss" cx={(C) - 30 * 0.32} cy={(C) - 30 * 0.34} r={30 * 0.42} fill="url(#orbGloss)" pointerEvents="none" /><text className="onion-core-id" x={C} y={C - 2} textAnchor="middle">{short(g.core.device_id, 12)}</text><text className="onion-core-code" x={C} y={C + 13} textAnchor="middle">{g.core.vcode}</text><circle className="hit-halo" cx={C} cy={C} r={38} /></g>
+          {g.rings[0].map((n, i) => { const p = pt(`0-${i}`); return <g key={n.id} className={`onion-node${isLit(`0-${i}`) ? ' is-hit' : ''}`} style={{ animationDelay: `${180 + i * 20}ms` }} tabIndex={0} {...hoverProps(`0-${i}`)}><title>{`${n.label} · ${n.sub} — hover to trace its ripple`}</title><circle className="node-disc" cx={p.x} cy={p.y} r={20} fill={n.sensitive ? 'var(--red)' : 'var(--surface3)'} stroke="var(--border-strong)" strokeWidth={2} /><circle className="orb-shade" cx={p.x} cy={p.y} r={20} fill="url(#orbShade)" pointerEvents="none" /><circle className="orb-gloss" cx={(p.x) - 20 * 0.32} cy={(p.y) - 20 * 0.34} r={20 * 0.42} fill="url(#orbGloss)" pointerEvents="none" /><text className="onion-node-label" x={p.x} y={p.y < C ? p.y - 30 : p.y + 34} textAnchor="middle">{short(n.label, 14)}</text><circle className="hit-halo" cx={p.x} cy={p.y} r={28} /></g> })}
+          {g.rings[1].map((n, i) => { const p = pt(`1-${i}`); return <g key={n.id} className={`onion-node${isLit(`1-${i}`) ? ' is-hit' : ''}`} style={{ animationDelay: `${220 + i * 20}ms` }} tabIndex={0} {...hoverProps(`1-${i}`)}><title>{`${n.subnet} — hover to trace its ripple`}</title><circle className="node-disc" cx={p.x} cy={p.y} r={20} fill={n.internet ? 'var(--red)' : 'var(--surface2)'} stroke="var(--border-strong)" strokeWidth={2} /><circle className="orb-shade" cx={p.x} cy={p.y} r={20} fill="url(#orbShade)" pointerEvents="none" /><circle className="orb-gloss" cx={(p.x) - 20 * 0.32} cy={(p.y) - 20 * 0.34} r={20 * 0.42} fill="url(#orbGloss)" pointerEvents="none" /><text className="onion-node-sub" x={p.x} y={p.y < C ? p.y - 30 : p.y + 34} textAnchor="middle">{short(n.subnet, 18)}</text><circle className="hit-halo" cx={p.x} cy={p.y} r={28} /></g> })}
+          {g.rings[2].map((n, i) => { const p = pt(`2-${i}`); const clickable = !!(n.device_id && deviceExists(topo, n.device_id)); return <g key={n.id} className={`onion-node${clickable ? ' is-clickable' : ''}${isLit(`2-${i}`) ? ' is-hit' : ''}`} style={{ animationDelay: `${260 + i * 20}ms` }} tabIndex={0} role={clickable ? 'button' : undefined} aria-label={clickable ? `Inspect ${n.label}` : undefined} onClick={clickable ? () => onInspect(n.device_id) : undefined} onKeyDown={clickable ? (e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onInspect(n.device_id); } }) : undefined} {...hoverProps(`2-${i}`)}><title>{`${n.label} · ${n.via} — hover to trace its ripple`}</title><circle className="node-disc" cx={p.x} cy={p.y} r={22} fill={color(n.pass_rate)} stroke={n.unresolved ? 'var(--accent)' : 'var(--text)'} strokeWidth={2} strokeDasharray={n.dashed ? '5 3' : undefined} /><circle className="orb-shade" cx={p.x} cy={p.y} r={22} fill="url(#orbShade)" pointerEvents="none" /><circle className="orb-gloss" cx={(p.x) - 22 * 0.32} cy={(p.y) - 22 * 0.34} r={22 * 0.42} fill="url(#orbGloss)" pointerEvents="none" /><text className="onion-node-label" x={p.x} y={p.y < C ? p.y - 32 : p.y + 36} textAnchor="middle">{short(n.device_id || n.label, 14)}</text><circle className="hit-halo" cx={p.x} cy={p.y} r={30} /></g> })}
         </svg>
       </div>
       <RingOverflow ring={RING_META[0]} nodes={g.overflow.l1} render={n => <><code>{n.label}</code> · {n.sub}</>} />

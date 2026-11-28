@@ -1,0 +1,15 @@
+# FortiOS DMZ firewall F-DMZ-01 -- hardened (synthetic demo only)
+config system interface
+    edit dmz1
+        set ip 10.0.13.1 255.255.255.0
+        set allowaccess ping https ssh
+    next
+end
+config system admin
+    edit secadmin
+        set password ENC SH2REDACTEDDEMOHASH
+    next
+end
+config log syslogd setting
+    set server 10.0.13.100
+end

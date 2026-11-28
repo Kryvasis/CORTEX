@@ -66,3 +66,47 @@ export function loadViewport(session) {
   return viewportCache.get(session) || null;
 }
 export function clearViewportCache() { viewportCache.clear(); }
+
+/** Orthogonal elbow routing between two points. Routes along the dominant
+ * axis first so links read as clean horizontal/vertical segments. */
+export function elbowPath(a, b) {
+  const ax = a.x, ay = a.y, bx = b.x, by = b.y;
+  const horizontalFirst = Math.abs(bx - ax) >= Math.abs(ay - by);
+  const d = horizontalFirst
+    ? `M ${ax} ${ay} H ${bx} V ${by}`
+    : `M ${ax} ${ay} V ${by} H ${bx}`;
+  return { d, corner: horizontalFirst ? { x: bx, y: ay } : { x: ax, y: by }, horizontalFirst };
+}
+
+/** Label boxes for node glyphs + captions (for edge-tag collision checks). */
+export function nodeBoxes(nodes, posById) {
+  const boxes = [];
+  for (const n of nodes) {
+    const p = posById[n.device_id];
+    if (!p) continue;
+    boxes.push({ x0: p.x - 36, y0: p.y - 36, x1: p.x + 36, y1: p.y + 64 });
+  }
+  return boxes;
+}
+
+/**
+ * Pick a label anchor for an elbow edge that avoids node boxes and
+ * already-placed labels (parallel edges share geometry, so their tags
+ * would otherwise stack). Falls back to the default (halo keeps it legible).
+ */
+export function placeEdgeTag(a, end, horizontalFirst, boxes, placed) {
+  const mx = (a.x + end.x) / 2, my = (a.y + end.y) / 2;
+  const cands = horizontalFirst
+    ? [{ x: mx, y: my - 8, anchor: 'middle' }, { x: mx, y: my + 22, anchor: 'middle' },
+       { x: (a.x * 3 + end.x) / 4, y: my - 8, anchor: 'middle' }, { x: (a.x + end.x * 3) / 4, y: my - 8, anchor: 'middle' },
+       { x: mx + 14, y: my, anchor: 'start' }]
+    : [{ x: mx + 12, y: my - 4, anchor: 'start' }, { x: mx - 12, y: my - 4, anchor: 'end' },
+       { x: mx + 12, y: (a.y * 3 + end.y) / 4, anchor: 'start' }, { x: mx + 12, y: (a.y + end.y * 3) / 4, anchor: 'start' },
+       { x: mx, y: my - 8, anchor: 'middle' }];
+  const hit = (x, y) => (boxes || []).some(b => x >= b.x0 - 6 && x <= b.x1 + 6 && y >= b.y0 - 6 && y <= b.y1 + 6);
+  const clash = (x, y) => (placed || []).some(p => Math.abs(p.x - x) < 52 && Math.abs(p.y - y) < 16);
+  for (const c of cands) if (!hit(c.x, c.y) && !clash(c.x, c.y)) { if (placed) placed.push(c); return c; }
+  const fb = cands[0];
+  if (placed) placed.push(fb);
+  return fb;
+}

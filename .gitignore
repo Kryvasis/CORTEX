@@ -98,3 +98,6 @@ config/ml_vectorizer.pkl
 frontend/node_modules/
 frontend/dist/
 .cortex/
+
+# Personal Claude Code overrides
+.claude/settings.local.json

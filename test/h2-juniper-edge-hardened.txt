@@ -1,0 +1,14 @@
+# JUNOS edge router J-EDGE-01 -- hardened (synthetic demo only)
+set system host-name J-EDGE-01
+set system root-authentication encrypted-password "$6$REDACTEDDEMOHASH"
+set system login user netadmin class super-user authentication encrypted-password "$6$REDACTEDDEMOHASH"
+set system login user auditor class operator authentication encrypted-password "$6$REDACTEDDEMOHASH"
+set system login idle-timeout 10
+set system services ssh protocol-version v2
+set system services ssh max-sessions-per-connection 5
+delete system services telnet
+set system syslog host 10.0.12.100 any any
+set system syslog file messages any notice
+set system syslog file interactive-commands interactive-commands any
+set interfaces ge-0/0/0 unit 0 family inet address 10.0.12.1/24
+set interfaces ge-0/0/1 unit 0 family inet address 192.168.30.1/24

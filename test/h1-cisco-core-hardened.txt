@@ -1,0 +1,37 @@
+! ============================================================
+! CORE-DIST-01 -- hardened distribution switch (synthetic demo only)
+! ============================================================
+banner motd # Authorized use only - all activity is logged and reviewed. #
+hostname CORE-DIST-01
+!
+enable secret $9$REDACTED-DEMO-HASH
+!
+username netadmin privilege 15 secret $9$REDACTED-DEMO-HASH
+username netops privilege 10 secret $9$REDACTED-DEMO-HASH
+username auditor privilege 5 secret $9$REDACTED-DEMO-HASH
+username backup-svc privilege 7 secret $9$REDACTED-DEMO-HASH
+!
+service password-encryption
+!
+aaa new-model
+!
+no ip http server
+!
+ip ssh time-out 60
+!
+interface Gi0/0
+ ip address 10.0.5.10 255.255.255.0
+!
+line vty 0 4
+ transport input ssh
+ exec-timeout 5 0
+!
+logging host 10.0.5.100
+logging host 10.0.5.101
+logging trap informational
+logging buffered 64000 informational
+!
+ntp server 10.0.5.25
+ntp server 10.0.5.26
+!
+end

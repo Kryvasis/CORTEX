@@ -126,5 +126,13 @@
   {
     "text": "set system login idle-timeout 10",
     "label": "V-071"
+  },
+  {
+    "text": "i s ip s ssh s version s 2 s",
+    "label": "Cryptography"
+  },
+  {
+    "text": "(?i)^\\s*ip\\s+ssh\\s+version\\s+2\\s*$",
+    "label": "Cryptography"
   }
 ]

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { deviceRole, sortDevices, layoutGraph, graphBounds, fitZoom, matchDevice, saveViewport, loadViewport, clearViewportCache } from '../src/utils/topologyLayout.js'
+import { deviceRole, sortDevices, layoutGraph, graphBounds, fitZoom, matchDevice, saveViewport, loadViewport, clearViewportCache, elbowPath, nodeBoxes, placeEdgeTag } from '../src/utils/topologyLayout.js'
 
 test('role mapping assigns only what vendor evidence supports', () => {
   assert.equal(deviceRole('FortiOS'), 'firewall');
@@ -66,4 +66,51 @@ test('graphBounds measures content', () => {
   assert.deepEqual(graphBounds({}), { w: 0, h: 0 });
   const b = graphBounds({ a: { x: 0, y: 0 }, b: { x: 100, y: 50 } });
   assert.deepEqual(b, { w: 100, h: 50 });
+});
+
+test('elbow routes along the dominant axis with corner point', () => {
+  const h = elbowPath({ x: 0, y: 0 }, { x: 100, y: 10 });
+  assert.equal(h.horizontalFirst, true);
+  assert.equal(h.d, 'M 0 0 H 100 V 10');
+  assert.deepEqual(h.corner, { x: 100, y: 0 });
+  const v = elbowPath({ x: 0, y: 0 }, { x: 10, y: 100 });
+  assert.equal(v.horizontalFirst, false);
+  assert.equal(v.d, 'M 0 0 V 100 H 10');
+  assert.deepEqual(v.corner, { x: 0, y: 100 });
+});
+
+test('elbow ties prefer horizontal and handle zero length', () => {
+  const t = elbowPath({ x: 5, y: 5 }, { x: 15, y: 15 });
+  assert.equal(t.horizontalFirst, true);
+  const z = elbowPath({ x: 3, y: 4 }, { x: 3, y: 4 });
+  assert.equal(z.d, 'M 3 4 H 3 V 4');
+  assert.deepEqual(z.corner, { x: 3, y: 4 });
+});
+
+test('placeEdgeTag prefers the default anchor in open space', () => {
+  const t = placeEdgeTag({ x: 0, y: 0 }, { x: 200, y: 0 }, true, []);
+  assert.deepEqual([t.x, t.y, t.anchor], [100, -8, 'middle']);
+  const v = placeEdgeTag({ x: 0, y: 0 }, { x: 0, y: 200 }, false, []);
+  assert.deepEqual([v.x, v.y, v.anchor], [12, 96, 'start']);
+});
+
+test('placeEdgeTag dodges node boxes and falls back gracefully', () => {
+  const boxes = [{ x0: 90, y0: -20, x1: 110, y1: 20 }];
+  const t = placeEdgeTag({ x: 0, y: 0 }, { x: 200, y: 0 }, true, boxes);
+  assert.ok(!(t.x === 100 && t.y === -8), 'must not sit inside the node box');
+  const allBlocked = [{ x0: -1000, y0: -1000, x1: 1000, y1: 1000 }];
+  const f = placeEdgeTag({ x: 0, y: 0 }, { x: 200, y: 0 }, true, allBlocked);
+  assert.deepEqual([f.x, f.y], [100, -8]);
+  assert.deepEqual(nodeBoxes([{ device_id: 'a' }], { a: { x: 10, y: 20 } }), [{ x0: -26, y0: -16, x1: 46, y1: 84 }]);
+  assert.deepEqual(nodeBoxes([{ device_id: 'a' }, { device_id: 'b' }], { a: { x: 0, y: 0 } }).length, 1);
+});
+
+test('parallel edges get separated label anchors', () => {
+  const a = { x: 0, y: 0 }, end = { x: 200, y: 0 };
+  const placed = [];
+  const first = placeEdgeTag(a, end, true, [], placed);
+  const second = placeEdgeTag(a, end, true, [], placed);
+  assert.deepEqual([first.x, first.y], [100, -8]);
+  assert.ok(second.x !== 100 || second.y !== -8, 'second tag must move');
+  assert.equal(placed.length, 2);
 });

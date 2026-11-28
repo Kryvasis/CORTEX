@@ -204,3 +204,59 @@ export function computeBlastLayers(topo, deviceId, vcode) {
   notice += 'Config-inferred only; not a live reachability proof.';
   return { core, state: 'ok', rings: [l1, l2, l3], links, totals, overflow, notice: notice.trim() };
 }
+
+/* Hover ripple planner: pure, no DOM, no timers.
+ * pos: {key: {x, y}} in SVG units. links: [{a, b}] undirected blast relations.
+ * Returns waves (expanding rings) and hits (node keys + the ms at which the
+ * ripple front reaches them). Only linked nodes ever light: the ripple is a
+ * visual trace of computed relations, never a proximity guess. Affected nodes
+ * re-emit once (secondary wave); nodes lit by secondary waves do not re-emit. */
+export const RIPPLE_SPEED = 260; // svg px per second — slow traceable expand
+export const RIPPLE_GAP = 160; // ms between a node lighting and re-emitting
+export const RIPPLE_MAX_WAVES = 7;
+export const RIPPLE_MAX_DUR = 2400; // ms — keeps ripple front synced with hit timing
+
+export function computeRippleWaves(pos, links, originKey, opts = {}) {
+  const speed = opts.speed || RIPPLE_SPEED;
+  const gap = opts.gapMs == null ? RIPPLE_GAP : opts.gapMs;
+  const maxWaves = opts.maxWaves || RIPPLE_MAX_WAVES;
+  const P = k => pos && pos[k];
+  if (!P(originKey)) return { waves: [], hits: [] };
+  const adj = new Map();
+  const link = (a, b) => {
+    if (!P(a) || !P(b) || a === b) return;
+    if (!adj.has(a)) adj.set(a, []);
+    if (!adj.get(a).includes(b)) adj.get(a).push(b);
+  };
+  (links || []).forEach(l => { if (l) { link(l.a, l.b); link(l.b, l.a); } });
+  const dist = (a, b) => Math.hypot(P(a).x - P(b).x, P(a).y - P(b).y);
+  const lit = new Set([originKey]);
+  const waves = [];
+  const hits = [];
+  const emit = (key, delayMs) => {
+    const nbs = (adj.get(key) || []).filter(n => !lit.has(n));
+    if (!nbs.length) return [];
+    const ds = nbs.map(n => ({ n, d: dist(key, n) }));
+    const rMax = Math.max(...ds.map(x => x.d));
+    const durMs = Math.min(RIPPLE_MAX_DUR, Math.max(180, (rMax / speed) * 1000));
+    waves.push({ id: `w${waves.length}`, key, cx: P(key).x, cy: P(key).y, rMax, delayMs, durMs });
+    return ds;
+  };
+  const d0 = emit(originKey, 0);
+  d0.forEach(({ n, d }) => {
+    lit.add(n);
+    hits.push({ key: n, atMs: Math.round(d / speed * 1000) });
+  });
+  for (const { n, d } of d0) {
+    if (waves.length >= maxWaves) break;
+    const at = (d / speed) * 1000 + gap;
+    const d2 = emit(n, Math.round(at));
+    d2.forEach(({ n: m, d: dd }) => {
+      if (lit.has(m)) return;
+      lit.add(m);
+      hits.push({ key: m, atMs: Math.round(at + (dd / speed) * 1000) });
+    });
+  }
+  hits.sort((a, b) => a.atMs - b.atMs);
+  return { waves, hits };
+}

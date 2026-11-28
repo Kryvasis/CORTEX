@@ -143,3 +143,57 @@ test('frozen input produces identical output across runs', () => {
   const b = computeBlastLayers(snap, 'r1', 'V-071');
   assert.deepEqual(a, b);
 });
+
+import { computeRippleWaves } from '../src/utils/blastLayers.js';
+
+const grid = { c: { x: 0, y: 0 }, n1: { x: 100, y: 0 }, n2: { x: 0, y: 200 }, far: { x: 300, y: 400 } };
+const starLinks = [{ a: 'c', b: 'n1' }, { a: 'c', b: 'n2' }];
+const chainLinks = [{ a: 'c', b: 'n1' }, { a: 'n1', b: 'far' }];
+
+test('ripple hits only linked nodes, timed by distance', () => {
+  const g = computeRippleWaves(grid, starLinks, 'c', { speed: 100 });
+  assert.equal(g.waves.length, 1);
+  assert.equal(g.waves[0].key, 'c');
+  assert.deepEqual(g.hits.map(h => h.key).sort(), ['n1', 'n2']);
+  const byKey = Object.fromEntries(g.hits.map(h => [h.key, h.atMs]));
+  assert.equal(byKey.n1, 1000);
+  assert.equal(byKey.n2, 2000);
+  assert.ok(!g.hits.some(h => h.key === 'far'), 'unlinked nodes never light');
+});
+
+test('affected nodes re-emit once; tertiary nodes light without re-emitting', () => {
+  const g = computeRippleWaves(grid, chainLinks, 'c', { speed: 100, gapMs: 100 });
+  const waveKeys = g.waves.map(w => w.key);
+  assert.deepEqual(waveKeys, ['c', 'n1']);
+  const byKey = Object.fromEntries(g.hits.map(h => [h.key, h.atMs]));
+  assert.ok(byKey.far > byKey.n1, 'tertiary lights after the secondary emitter');
+  assert.equal(g.waves.filter(w => w.key === 'far').length, 0);
+});
+
+test('ripple planner handles empty and unknown input', () => {
+  assert.deepEqual(computeRippleWaves(grid, starLinks, 'missing'), { waves: [], hits: [] });
+  assert.deepEqual(computeRippleWaves(grid, [], 'c'), { waves: [], hits: [] });
+  assert.deepEqual(computeRippleWaves({}, starLinks, 'c'), { waves: [], hits: [] });
+  assert.deepEqual(computeRippleWaves(grid, [{ a: 'c', b: 'c' }], 'c'), { waves: [], hits: [] });
+});
+
+test('ripple waves are capped and deterministic', () => {
+  const many = {};
+  const links = [];
+  for (let i = 0; i < 30; i++) { many[`n${i}`] = { x: i * 10, y: 0 }; links.push({ a: 'c', b: `n${i}` }); }
+  const pos = { c: { x: 0, y: 0 }, ...many };
+  const a = computeRippleWaves(pos, links, 'c');
+  const b = computeRippleWaves(pos, links, 'c');
+  assert.deepEqual(a, b);
+  assert.ok(a.waves.length <= 7);
+  assert.equal(a.hits.length, 30);
+});
+
+test('default ripple is a slow trace (~385ms per 100px), waves capped for sync', () => {
+  const grid = { c: { x: 0, y: 0 }, n1: { x: 100, y: 0 } };
+  const g = computeRippleWaves(grid, [{ a: 'c', b: 'n1' }], 'c');
+  assert.equal(g.hits.length, 1);
+  assert.equal(g.hits[0].atMs, 385);
+  assert.ok(g.waves[0].durMs >= 380 && g.waves[0].durMs <= 2400);
+  assert.ok(g.waves[0].durMs <= 2400);
+});

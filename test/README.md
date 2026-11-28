@@ -12,6 +12,23 @@ Five fixtures, one session, full visualization story:
 | `b1-cisco-vuln.cfg` | Cisco | `10.0.6.0/24` (SITE-B) | FAIL V-003/V-006/V-013/V-057/V-071; ACL-102 blast; `.cfg` upload test |
 | `b2-fortigate-vuln.cfg` | FortiOS | `10.0.6.0/24` (SITE-B) | FAIL V-071/V-057; shares SITE-B edge with B1 |
 
+## Hardened contrast set (h-series) -- elaborate, near-zero noise
+
+Built almost entirely from recognized, verdict-safe directives. Remaining
+unrecognized lines are structural only (hostnames, interface/IP stanzas,
+FortiOS config/edit scaffolding, PAN-OS interface stanzas). Verified 2026-11-28:
+
+| File | Vendor | Subnet | Pass | Fail | Unrecognized (all structural) |
+| --- | --- | --- | --- | --- | --- |
+| h1-cisco-core-hardened.txt | Cisco | 10.0.5.0/24 (joins the vuln mesh) | 5 | 0 | 6: banner, hostname, interface, ip, line vty, transport input ssh |
+| h2-juniper-edge-hardened.txt | Juniper | 10.0.12.0/24 + 192.168.30.0/24 | 6 | 0 | 2: the two set interfaces lines |
+| h3-fortigate-dmz-hardened.txt | FortiOS | 10.0.13.0/24 | 6 | 0 | 5: config/edit/set ip scaffolding + set server |
+| h4-panos-perim-hardened.txt | PAN-OS | 10.0.14.0/24 | 5 | 0 | 2: the two set network interface lines |
+
+Notes: multi-line banners are avoided (ingestor flags banner body lines), so h1
+uses a single-line banner motd. h1 reuses 10.0.5.0/24 so one session with r1
+shows vulnerable-vs-hardened neighbors on the same edge, blast only on r1.
+
 `.cfg` uploads work the same as `.txt` — the picker accepts `.txt,.cfg,.conf,.log,.xml,.json,.csv`
 and the backend validates content, not the extension. Upload the `.cfg` pair into the same
 session as the rest to demo a second subnet edge (`10.0.6.0/24` alongside `10.0.5.0/24`).

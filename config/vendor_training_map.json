@@ -12,18 +12,23 @@
       "added_at": "2026-11-28T16:08:10.320565Z",
       "added_via": "session:here-we-go",
       "rule_id": "aa2523eea0134161eae3",
-      "status": "draft",
+      "status": "active",
       "author": "cortex-ai-autofix",
-      "reviewer": null,
-      "reviewed_at": null,
+      "reviewer": "Nil",
+      "reviewed_at": "2026-11-28T19:02:15.425784Z",
       "source_reference": null,
       "confidence": 0.95,
-      "version": 1,
+      "version": 2,
       "history": [
         {
           "status": "draft",
           "actor": "cortex-ai-autofix",
           "at": "2026-11-28T16:08:10.320565Z"
+        },
+        {
+          "status": "active",
+          "actor": "Nil",
+          "at": "2026-11-28T19:02:15.425784Z"
         }
       ],
       "v_code": "V-006",
@@ -39,9 +44,11 @@
         "ip ssh version 1"
       ],
       "regression": {
-        "passed": false,
-        "reason": "pending independent activation review"
-      }
+        "passed": true,
+        "matching": 1,
+        "non_matching": 1
+      },
+      "reviewer_identity_source": "body_self_asserted"
     }
   ]
 }

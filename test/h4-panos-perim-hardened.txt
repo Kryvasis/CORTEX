@@ -1,0 +1,9 @@
+# PAN-OS perimeter firewall PA-PERIM-01 -- hardened (synthetic demo only)
+set deviceconfig system service disable-telnet yes
+set mgt-config users secadmin phash $5$REDACTEDDEMOHASH
+set mgt-config users auditor phash $5$REDACTEDDEMOHASH
+set mgt-config users monitor phash $5$REDACTEDDEMOHASH
+set network interface ethernet ethernet1/1 layer3 ip 10.0.14.1/24
+set network interface ethernet ethernet1/2 layer3 ip 192.168.40.1/24
+set log-setting syslog SYSLOG-SERVER server 10.0.14.1
+set log-setting syslog SYSLOG-BACKUP server 10.0.14.2
