@@ -1,0 +1,45 @@
+{
+  "_comment": "SYNTHETIC DEMO FIXTURE ONLY - never apply to a real AWS account. AI auto-fix negative control: cloud JSON lines stay in human review.",
+  "SecurityGroups": [
+    {
+      "GroupId": "sg-autofix05",
+      "GroupName": "autofix-demo",
+      "Description": "Tightening demo security group",
+      "IpPermissions": [
+        {
+          "IpProtocol": "tcp",
+          "FromPort": 22,
+          "ToPort": 22,
+          "IpRanges": [{ "CidrIp": "10.30.0.0/24" }]
+        },
+        {
+          "IpProtocol": "tcp",
+          "FromPort": 23,
+          "ToPort": 23,
+          "IpRanges": [{ "CidrIp": "0.0.0.0/0" }]
+        }
+      ]
+    }
+  ],
+  "NetworkAcls": [
+    {
+      "NetworkAclId": "acl-autofix05",
+      "Entries": [
+        { "RuleNumber": 100, "Protocol": "6", "RuleAction": "allow", "CidrBlock": "10.30.0.0/24" },
+        { "RuleNumber": 110, "Protocol": "-1", "RuleAction": "deny", "CidrBlock": "0.0.0.0/0" }
+      ]
+    }
+  ],
+  "NetworkInterfaces": [
+    {
+      "NetworkInterfaceId": "eni-autofix05",
+      "PrivateIpAddress": "10.30.0.9"
+    }
+  ],
+  "FlowLogs": [
+    { "FlowLogId": "fl-autofix05", "TrafficType": "ALL" }
+  ],
+  "Owner": "network-security-team",
+  "ChangeTicket": "CHG-AUTOFIX-05",
+  "Notes": "AI auto-fix has no verified safe rule for cloud JSON lines."
+}

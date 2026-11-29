@@ -6,11 +6,30 @@ from flask import jsonify, request
 
 LOOPBACK_NAMES = {"localhost", "127.0.0.1", "::1"}
 
+# The RFID gate is the one intentional device-facing boundary: an ESP32/SBC on
+# the same LAN posts SHA-256(UID) here. Everything else stays loopback-only.
+RFID_DEVICE_PATHS = {"/api/rfid/scan", "/api/rfid/status"}
+
+
+def _peer_is_lan():
+    """Loopback or RFC1918 caller — not a public/forwarded source."""
+    try:
+        address = ipaddress.ip_address(request.remote_addr or "")
+    except ValueError:
+        return False
+    return address.is_loopback or address.is_private
+
 
 def install_request_boundary(app):
     @app.before_request
     def protect_local_api():
         if not request.path.startswith("/api/"):
+            return None
+        if request.path in RFID_DEVICE_PATHS:
+            if not _peer_is_lan():
+                return jsonify(error="RFID device access is limited to the local network."), 403
+            # Device clients use the laptop's LAN IP as Host, so the browser
+            # hostname/origin checks below do not apply to this endpoint.
             return None
         try:
             local_peer = ipaddress.ip_address(request.remote_addr or "").is_loopback

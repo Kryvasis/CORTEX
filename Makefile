@@ -8,9 +8,23 @@ OUT_DIR       := out
 .DEFAULT_GOAL := help
 
 # -- Phony targets ------------------------------------------------
-.PHONY: start compile clean rebuild install uninstall doctor test-gemini help test-java test-cpp test build-ui build_UI
+.PHONY: start start-https compile clean rebuild install uninstall doctor test-gemini help test-java test-cpp test build-ui build_UI
 
+# Hardware-friendly default: bind all interfaces so an ESP32/SBC on the LAN can
+# reach /api/rfid/scan, and force plain HTTP for the lab firmware (USE_TLS 0).
+# Non-RFID /api/* routes remain loopback-only in bridge/request_boundary.py.
+# Export TRINETRA_BRIDGE_HOST=127.0.0.1 if you explicitly want loopback only.
 start:
+	env -u TRINETRA_TLS_CERT -u TRINETRA_TLS_KEY \
+		TRINETRA_BRIDGE_HOST=$${TRINETRA_BRIDGE_HOST:-0.0.0.0} \
+		TRINETRA_BRIDGE_PORT=$${TRINETRA_BRIDGE_PORT:-5000} \
+		python3 start_backend.py
+
+# HTTPS variant: keeps TRINETRA_TLS_CERT/TRINETRA_TLS_KEY and still binds the
+# LAN by default so a device with USE_TLS 1 can connect to the laptop IP.
+start-https:
+	TRINETRA_BRIDGE_HOST=$${TRINETRA_BRIDGE_HOST:-0.0.0.0} \
+	TRINETRA_BRIDGE_PORT=$${TRINETRA_BRIDGE_PORT:-5000} \
 	python3 start_backend.py
 
 # ================================================================

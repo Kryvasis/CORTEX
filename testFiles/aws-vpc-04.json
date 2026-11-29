@@ -1,0 +1,60 @@
+{
+  "_comment": "SYNTHETIC DEMO FIXTURE ONLY - never apply to a real AWS account. Cloud SG/NACL JSON upload; ENI 10.20.10.9 joins the DMZ subnet.",
+  "SecurityGroups": [
+    {
+      "GroupId": "sg-0hardcore04",
+      "GroupName": "dmz-public-ingress",
+      "Description": "Intentionally over-permissive demo security group",
+      "IpPermissions": [
+        {
+          "IpProtocol": "tcp",
+          "FromPort": 22,
+          "ToPort": 22,
+          "IpRanges": [{ "CidrIp": "10.20.10.0/24", "Description": "admin subnet only" }]
+        },
+        {
+          "IpProtocol": "tcp",
+          "FromPort": 23,
+          "ToPort": 23,
+          "IpRanges": [{ "CidrIp": "0.0.0.0/0", "Description": "clear-text management" }]
+        },
+        {
+          "IpProtocol": "tcp",
+          "FromPort": 80,
+          "ToPort": 80,
+          "IpRanges": [{ "CidrIp": "0.0.0.0/0", "Description": "plaintext web" }]
+        },
+        {
+          "IpProtocol": "tcp",
+          "FromPort": 3389,
+          "ToPort": 3389,
+          "IpRanges": [{ "CidrIp": "0.0.0.0/0" }]
+        },
+        {
+          "IpProtocol": "-1",
+          "IpRanges": [{ "CidrIp": "0.0.0.0/0", "Description": "all traffic" }]
+        }
+      ]
+    }
+  ],
+  "NetworkAcls": [
+    {
+      "NetworkAclId": "acl-0hardcore04",
+      "Entries": [
+        { "RuleNumber": 100, "Protocol": "6", "RuleAction": "allow", "CidrBlock": "10.20.10.0/24" },
+        { "RuleNumber": 110, "Protocol": "-1", "RuleAction": "deny", "CidrBlock": "0.0.0.0/0" }
+      ]
+    }
+  ],
+  "NetworkInterfaces": [
+    {
+      "NetworkInterfaceId": "eni-0hardcore04",
+      "SubnetId": "subnet-dmz-10-20-10",
+      "VpcId": "vpc-hardcore",
+      "PrivateIpAddress": "10.20.10.9"
+    }
+  ],
+  "FlowLogs": [
+    { "FlowLogId": "fl-0hardcore04", "ResourceId": "vpc-hardcore", "TrafficType": "ALL", "LogGroupName": "/aws/vpcflow/hardcore" }
+  ]
+}

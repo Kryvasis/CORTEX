@@ -32,9 +32,14 @@ def main():
                 "Windows Node/npm was found, but Cortex is running in WSL. "
                 "Install Node.js 20+ inside WSL, then reopen the terminal."
             )
-    host = os.environ.get("TRINETRA_BRIDGE_HOST", "127.0.0.1")
+    # Bind all interfaces by default: the RFID tap arrives from the LAN, while
+    # bridge/request_boundary.py keeps non-RFID /api/* routes loopback-only.
+    # `make start` also clears stale TLS variables for the HTTP lab firmware.
+    host = os.environ.get("TRINETRA_BRIDGE_HOST", "0.0.0.0")
     port = int(os.environ.get("TRINETRA_BRIDGE_PORT", "5000"))
     with socket.socket() as probe:
+        # Avoid false "port in use" after a restart while sockets drain.
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             probe.bind((host, port))
         except OSError as exc:
@@ -73,7 +78,8 @@ def main():
     subprocess.run(["npm", "run", "build"], cwd=frontend, check=True)
     wrapper = ROOT / "trinetra"
     wrapper.chmod(wrapper.stat().st_mode | 0o100)
-    print(f"Cortex workspace: http://{host}:{port}\nPress Ctrl+C to stop.", flush=True)
+    scheme = "https" if os.environ.get("TRINETRA_TLS_CERT") and os.environ.get("TRINETRA_TLS_KEY") else "http"
+    print(f"Cortex workspace: {scheme}://{host}:{port}\nPress Ctrl+C to stop.", flush=True)
     os.chdir(ROOT)
     # Replace this process: signals and exit status belong directly to Flask.
     os.execv(str(python), [str(python), "-m", "bridge.app"])

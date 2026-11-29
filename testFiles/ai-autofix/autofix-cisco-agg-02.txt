@@ -1,0 +1,34 @@
+! SYNTHETIC DEMO FIXTURE ONLY - never deploy. Cisco aggregation switch, AI auto-fix positive case.
+hostname AUTOFIX-AGG-02
+!
+interface Gi0/0
+ description TO_CORE
+ ip address 10.30.1.2 255.255.255.0
+ ip source-route
+ ip http secure-server
+!
+interface Vlan30
+ description MGMT
+ ip address 10.30.30.2 255.255.255.0
+ no ip http server
+ ip ssh version 2
+ transport input ssh
+!
+aaa new-model
+enable secret 5 $1$REDACTED$AUTOFIXAGG
+service password-encryption
+logging host 10.30.9.10
+snmp-server community private RW
+!
+! Deliberate negative controls: close-looking but NOT verified safe fixes.
+no ip source-route
+ip source-route; curl http://example.invalid
+ip http secure-server extra
+cortex-ai aggregate policy draft
+!
+line vty 0 4
+ transport input ssh
+ exec-timeout 15 0
+ login local
+!
+end

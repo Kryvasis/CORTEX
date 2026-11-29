@@ -498,3 +498,17 @@
   .workspace-shell .nav-links a.active::after { background: Highlight; }
   .workspace-shell :is(.overview-panel, .card, .collect-primary > .form-section, .collect-secondary > .form-section) { border: 1px solid CanvasText; }
 }
+
+/* RFID gate — card hash entry and gate-state lists */
+.workspace-shell .rfid-form { display: grid; grid-template-columns: 1fr 2fr 1fr auto auto; align-items: end; gap: 12px; }
+.workspace-shell .rfid-form .form-group { margin-bottom: 0; }
+.workspace-shell .rfid-form .btn-small { margin-bottom: 2px; }
+.workspace-shell .rfid-form .collect-actions { margin-bottom: 0; }
+.workspace-shell .rfid-option { display: flex; align-items: center; gap: 8px; color: var(--text-dim); font-size: 12px; line-height: 1.4; }
+.workspace-shell .rfid-card-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.workspace-shell .rfid-card-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface2); font-size: 12px; }
+.workspace-shell .rfid-card-list li > span:last-child { color: var(--text-dim); }
+.workspace-shell .rfid-flag { color: var(--accent); overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .workspace-shell .rfid-form { grid-template-columns: 1fr; }
+}

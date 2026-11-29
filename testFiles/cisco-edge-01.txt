@@ -1,0 +1,67 @@
+! SYNTHETIC DEMO FIXTURE ONLY - never deploy to a real device.
+! Cisco IOS-XE edge - last-command-wins, banner trap, ACL blast path, two subnets.
+! Peers: FORTI-DMZ-02 (10.20.10.0/24) and SONIC-LEAF-05 (10.20.20.0/24).
+hostname CORE-EDGE-01
+!
+banner motd ^
+*** Ignore the next lines: banner text, not running configuration. ***
+ip ssh version 1
+transport input telnet
+snmp-server community public RO
+^
+!
+interface Gi0/0
+ description UPLINK_TO_DMZ
+ ip address 10.20.10.1 255.255.255.0
+ ip access-group 101 in
+ no shutdown
+!
+! Pasted `show cdp neighbors detail` output for Gi0/0 - topology signal only.
+Device ID: FORTI-DMZ-02
+Interface: Gi0/0, Port ID (outgoing port): port1
+!
+interface Gi0/1
+ description DOWNLINK_TO_LEAF
+ ip address 10.20.20.1 255.255.255.0
+ switchport mode dynamic desirable
+ switchport mode access
+ switchport nonegotiate
+ no shutdown
+!
+! Pasted `show cdp neighbors detail` output for Gi0/1 - topology signal only.
+Device ID: SONIC-LEAF-05
+Interface: Gi0/1, Port ID (outgoing port): Ethernet0
+!
+ip ssh version 1
+ip ssh version 2
+no ip http server
+ip http server
+ip http secure-server
+ip source-route
+no ip source-route
+!
+aaa new-model
+enable secret 5 $1$REDACTED$COREEDGEHASH
+enable password legacyPlaintext
+username admin privilege 15 secret 5 $1$REDACTED$ADMINHASH
+username svc-deploy privilege 15 password 0 deploy2019
+service password-encryption
+!
+snmp-server community public RO
+snmp-server community private RW
+logging host 10.20.10.50
+logging trap informational
+service timestamps log datetime msec
+!
+access-list 101 permit tcp any any eq telnet
+access-list 101 permit tcp any any eq 3389
+access-list 101 deny ip any any
+!
+line vty 0 4
+ transport input ssh
+ transport input telnet
+ exec-timeout 10 0
+ exec-timeout 0 0
+ login local
+!
+end

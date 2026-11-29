@@ -28,6 +28,7 @@ try:
         write_graph as write_evidence_graph,
     )
     from bridge.config_validation import is_web_document, HTML_ERROR, CONFIG_SANITY_ERROR, is_plausible_config, looks_like_html
+    from bridge import rfid_store, rfid_pipeline
 except ImportError:
     import live_fetcher
     from assurance import build_receipt, capability_report, verify_receipt
@@ -43,6 +44,7 @@ except ImportError:
         write_graph as write_evidence_graph,
     )
     from config_validation import is_web_document, HTML_ERROR, CONFIG_SANITY_ERROR, is_plausible_config, looks_like_html
+    import rfid_store, rfid_pipeline
 
 try:
     from bridge.config import (
@@ -757,6 +759,100 @@ def create_session():
             return error_response(msg, 409)
         return error_response(msg, 500, {"stdout": out, "stderr": err, "returncode": rc})
     return jsonify({"message": out.strip(), "session": name, "target": target, "stderr": err.strip()}), 201
+
+# ── RFID gate — UID-first hash binding over HTTPS from the SBC ──
+# The SBC derives SHA-256(UID) on each tap and sends {uid, hash}. A provisioned
+# UID starts with a NULL hash; the first tap binds it, later taps must match.
+# The 1/0 result is a local flow-control decision, not user identity.
+@app.route("/api/rfid/status", methods=["GET"])
+def rfid_status():
+    return jsonify({
+        "input_dir": str(rfid_store.TEST_INPUT_DIR),
+        "input_files": [
+            {"filename": item["filename"], "device_id": item["device_id"], "size_bytes": item["size_bytes"]}
+            for item in rfid_store.discover_input_files()
+        ],
+        "cards": rfid_store.list_cards(mask=True),
+        "uid1": rfid_store.uid1(),
+        "uid1_hash": rfid_store.uid1_hash(),
+        "flag": rfid_store.get_flag(),
+        "events": rfid_store.recent_events(10),
+    }), 200
+
+
+@app.route("/api/rfid/scan", methods=["POST"])
+@guard_expensive_operation
+def rfid_scan():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
+    uid = data.get("uid") or data.get("card_uid") or data.get("tag_uid") or data.get("card_id")
+    raw_hash = (data.get("hash") or data.get("card_hash") or data.get("tag_hash")
+                or data.get("rfid_hash"))
+    session = data.get("session") or data.get("session_name") or "rfid-scan"
+
+    def decision(auth, reason, message, *, status=200, uid_value=None, extra=None):
+        digest = rfid_store.normalize_hash(raw_hash)
+        body = {
+            "auth": int(auth), "authorized": bool(auth), "reason": reason,
+            "message": message,
+            "uid": uid_value if uid_value is not None else (rfid_store.normalize_uid(uid) or None),
+            "hash": rfid_store.mask_hash(digest) if digest else None,
+        }
+        if extra:
+            body.update(extra)
+        return jsonify(body), status
+
+    def reject_request(reason, message):
+        # Malformed request envelopes are still recorded as denied taps so
+        # every HTTPS attempt from the SBC has a durable audit row.
+        rfid_store.record_event(uid, 0, reason, rfid_store.normalize_hash(raw_hash),
+                                source=str(data.get("source") or "https")[:32],
+                                session=str(session)[:64], detail=message)
+        return decision(0, reason, message, status=400)
+
+    if not isinstance(session, str) or not validate_session(session):
+        return reject_request("invalid_session", f"invalid session name: {session!r}")
+
+    # Config ingestion always runs the mapped checks. Live stat scripts are
+    # opt-in: they contact each target over SSH and take minutes per device.
+    run_tests = data.get("run_tests", False)
+    if not isinstance(run_tests, bool):
+        return reject_request("invalid_request", "run_tests must be a boolean")
+    test_ids = data.get("test_ids") or []
+    if isinstance(test_ids, str):
+        test_ids = [test_ids]
+    if not isinstance(test_ids, list) or not all(validate_test_id(tid) for tid in test_ids):
+        return reject_request("invalid_request", "invalid test_ids")
+
+    # Bind (first tap) or verify (later taps) before any expensive work. The
+    # auth value is always in the response body so the SBC can act on 0/1
+    # without depending on HTTP status codes.
+    verdict = rfid_store.evaluate_tap(
+        uid, raw_hash, session=session, source=str(data.get("source") or "https")[:32]
+    )
+    if not verdict["auth"]:
+        return decision(0, verdict["reason"], verdict["message"],
+                        uid_value=verdict.get("uid"))
+
+    try:
+        summary = rfid_pipeline.run_rfid_scan(
+            verdict["uid"], rfid_store.normalize_hash(raw_hash), session,
+            run_trinetra, run_java_helper, TRINETRA_ROOT,
+            test_ids=test_ids, run_tests=run_tests,
+        )
+    except Exception as exc:
+        return decision(1, "scan_error", "RFID-triggered assessment failed",
+                        status=500, uid_value=verdict["uid"],
+                        extra={"error_detail": str(exc)[:500]})
+    body = {
+        "auth": 1, "authorized": True,
+        "reason": verdict["reason"], "message": verdict["message"],
+        **summary,
+    }
+    if summary["status"] == "failed":
+        return jsonify(body), 500
+    return jsonify(body), 200
 
 # ── POST /api/session/<name>/run — run tests ──
 @app.route("/api/session/<name>/run", methods=["POST"])
@@ -3282,4 +3378,11 @@ if __name__ == "__main__":
         from bridge.config import BRIDGE_HOST, BRIDGE_PORT
     except ImportError:
         from config import BRIDGE_HOST, BRIDGE_PORT
-    app.run(host=BRIDGE_HOST, port=BRIDGE_PORT, debug=False)
+    tls_cert = os.getenv("TRINETRA_TLS_CERT", "").strip()
+    tls_key = os.getenv("TRINETRA_TLS_KEY", "").strip()
+    if bool(tls_cert) != bool(tls_key):
+        raise SystemExit("TRINETRA_TLS_CERT and TRINETRA_TLS_KEY must be set together")
+    # Optional HTTPS for the SBC -> laptop tap socket; plain HTTP remains the
+    # default for the existing single-user workflow.
+    ssl_context = (tls_cert, tls_key) if tls_cert else None
+    app.run(host=BRIDGE_HOST, port=BRIDGE_PORT, debug=False, ssl_context=ssl_context)

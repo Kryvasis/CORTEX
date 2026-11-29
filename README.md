@@ -22,7 +22,7 @@ cd /path/to/Cortex
 make start
 ```
 
-The launcher creates the Python virtual environment when needed, installs changed dependencies, compiles the Java engine, builds the React application, and serves the workspace and API at [http://127.0.0.1:5000](http://127.0.0.1:5000). Press Ctrl+C to stop it.
+The launcher creates the Python virtual environment when needed, installs changed dependencies, compiles the Java engine, builds the React application, and binds the workspace and API on all interfaces so a LAN RFID device can reach it. Open it locally at [http://127.0.0.1:5000](http://127.0.0.1:5000) or from a device at `http://<laptop-ip>:5000`. `make start` forces plain HTTP for the lab firmware; use `make start-https` for TLS. Only `/api/rfid/scan` and `/api/rfid/status` accept LAN API calls. Press Ctrl+C to stop it.
 
 If port 5000 is already occupied:
 
@@ -57,6 +57,10 @@ Audit PDFs end with a **Detailed Findings Report**: per-device results, each con
 LLM requests go over HTTPS directly to Gemini (`gemini-3.1-flash-lite`), then OpenRouter, with no CLI or tool access. Configuration text is redacted by pattern before sending; device IDs, IP addresses and other configuration detail can still be sent, and unusual secret syntax may not match. Set `TRINETRA_LLM=off` to disable all LLM requests.
 
 The **Cortex Guide** drawer is currently hidden in the UI (`SHOW_GUIDE` in `frontend/src/App.jsx`). When shown, it answers with the same Gemini model when a key is configured: it sends the redacted question, the sanitized digest, device names and latest recorded verdicts, gives the model no tools, and keeps the conversation in memory only. Set `CORTEX_GUIDE_PROVIDER=opencode` to use the local OpenCode agent instead (also used when no Gemini key is available or `TRINETRA_LLM=off`).
+
+### RFID-triggered hardcoded input
+
+The **RFID gate** accepts a UID and its device-derived SHA-256 hash over HTTP or HTTPS. The SQLite database stores the fixed UID with a `NULL` hash; the first tap binds the hash, later taps must match, and every attempt returns `auth=1` or `auth=0`. On `auth=1` CORTEX writes a trigger flag and assesses every eligible file in the hardcoded `<root>/test` directory into the `rfid-scan` session. A hardcoded `UID1` in `bridge/rfid_store.py` seeds the first card with a NULL hash; add more UIDs step by step with `python -m bridge.rfid provision <uid>`. This is a local flow control for a single-user tool, not user identity or multi-user authentication. Full schema, HTTP/HTTPS setup, API, CLI and device client details: [docs/RFID-GATE.md](docs/RFID-GATE.md). For a bare microcontroller, use the [ESP32-S3 sketch](firmware/esp32_s3_rfid_tap/README.md) — it sends the same JSON without SSH or Python on the device. If the bridge runs in WSL2, use the Windows Wi‑Fi IP and the port-forwarding steps in that firmware README.
 
 ## Optional Debian SDK workflow
 

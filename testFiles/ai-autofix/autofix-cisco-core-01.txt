@@ -1,0 +1,46 @@
+! SYNTHETIC DEMO FIXTURE ONLY - never deploy. Cisco IOS-XE core, AI auto-fix positive case.
+! Catalog-safe lines below are deliberately left unrecognized by the parser.
+hostname AUTOFIX-CORE-01
+!
+banner motd ^
+ip ssh version 1
+transport input telnet
+snmp-server community public RO
+^
+!
+interface Gi0/0
+ description TO_DMZ
+ ip address 10.30.0.1 255.255.255.0
+ ip http secure-server
+ no ip http server
+ ip source-route
+ no ip source-route
+!
+interface Gi0/1
+ description TO_AGG
+ ip address 10.30.1.1 255.255.255.0
+ logging host 10.30.9.10
+!
+ip ssh version 1
+ip ssh version 2
+transport input telnet
+transport input ssh
+exec-timeout 0 0
+aaa new-model
+enable secret 5 $1$REDACTED$AUTOFIXCORE
+service password-encryption
+snmp-server community public RO
+ip http server
+!
+! Unknown custom directives - AI must NOT draft these (needs_review).
+platform hardware qfp active feature firewall datapath
+cortex-ai custom telemetry profile SECURE-EDGE
+ip source-route; curl http://example.invalid
+ip http secure-server; curl http://example.invalid
+!
+line vty 0 4
+ transport input ssh
+ exec-timeout 10 0
+ login local
+!
+end

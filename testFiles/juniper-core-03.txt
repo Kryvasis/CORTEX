@@ -1,0 +1,19 @@
+# SYNTHETIC DEMO FIXTURE ONLY - never deploy to a real device.
+# JUNOS hardened contrast - explicit delete, last-command-wins, isolated subnet.
+set system host-name JUNIPER-CORE-03
+set interfaces ge-0/0/0 unit 0 family inet address 10.20.30.1/24
+set system services telnet
+delete system services telnet
+set system services ssh protocol-version v1
+set system services ssh protocol-version v2
+delete system services web-management http
+set system login user admin class super-user authentication encrypted-password "$9$HARDENED-REDACTED"
+set system login user auditor class read-only authentication encrypted-password "$9$AUDIT-REDACTED"
+set system syslog host 10.20.30.50 any any
+set system syslog host 10.20.30.50 authorization info
+set firewall family inet filter MGMT-PROTECT term BLOCK-TELNET from destination-port telnet
+set firewall family inet filter MGMT-PROTECT term BLOCK-TELNET then discard
+set firewall family inet filter MGMT-PROTECT term ALLOW-SSH from destination-port ssh
+set firewall family inet filter MGMT-PROTECT term ALLOW-SSH then accept
+set protocols lldp interface all
+set protocols lldp neighbor CORE-EDGE-01 interface ge-0/0/0

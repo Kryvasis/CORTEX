@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { BrowserRouter, Routes, Route, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import UploadView from './pages/UploadView'
+import RfidView from './pages/RfidView'
 import ResultsView from './pages/ResultsView'
 import TrainingView from './pages/TrainingView'
 import SystemsView from './pages/SystemsView'
@@ -27,6 +28,7 @@ const API = '/api'
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Overview' },
   { to: '/upload', label: 'Upload & collect' },
+  { to: '/rfid', label: 'RFID gate' },
   { to: '/results', label: 'Results' },
   { to: '/training', label: 'Training' },
   { to: '/topology', label: 'Topology' },
@@ -36,6 +38,7 @@ const NAV_ITEMS = [
 
 const TITLES = {
   '/upload': 'Upload & collect',
+  '/rfid': 'RFID gate',
   '/website': 'Website Analysis',
   '/results': 'Results & evidence',
   '/training': 'Training Loop',
@@ -130,6 +133,7 @@ function WorkspaceShell({ addToast, sessionBanner }) {
           <WorkspaceErrorBoundary><Routes>
             <Route path="/" element={<Navigate to={location.search ? `/upload${location.search}` : '/dashboard'} replace />} />
             <Route path="/upload" element={<UploadView api={API} toast={addToast} />} />
+            <Route path="/rfid" element={<RfidView api={API} toast={addToast} />} />
             <Route path="/website" element={<Navigate to="/upload?source=website" replace />} />
             <Route path="/results" element={<ResultsView api={API} toast={addToast} />} />
             <Route path="/training" element={<TrainingView api={API} toast={addToast} />} />

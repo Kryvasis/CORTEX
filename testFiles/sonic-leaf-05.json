@@ -1,0 +1,35 @@
+{
+  "_comment": "SYNTHETIC DEMO FIXTURE ONLY - never apply to a real white-box switch. SONiC config_db.json upload; joins 10.20.20.0/24.",
+  "DEVICE_METADATA": {
+    "localhost": {
+      "hostname": "SONIC-LEAF-05",
+      "hwsku": "Accton-AS5835-54X",
+      "platform": "x86_64-accton_as5835_54x-r0",
+      "mac": "00:1a:2b:3c:4d:5f",
+      "type": "LeafRouter"
+    }
+  },
+  "INTERFACE": {
+    "Ethernet0": { "ip": "10.20.20.2/24" },
+    "Ethernet4": { "ip": "10.20.20.3/24" }
+  },
+  "FEATURE": {
+    "ssh": { "state": "enabled" },
+    "telnet": { "state": "enabled" },
+    "snmp": { "state": "enabled", "community": "public" }
+  },
+  "ACL_TABLE": {
+    "DATAACL": {
+      "policy_desc": "Hardcore demo ingress ACL",
+      "ports": ["Ethernet0", "Ethernet4"],
+      "stage": "ingress",
+      "type": "L3"
+    }
+  },
+  "SYSLOG_SERVER": {
+    "primary": { "server": "10.20.10.50", "port": 514, "protocol": "udp" }
+  },
+  "AAA": {
+    "authentication": { "login": "local" }
+  }
+}
