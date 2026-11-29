@@ -56,7 +56,7 @@ Audit PDFs end with a **Detailed Findings Report**: per-device results, each con
 
 LLM requests go over HTTPS directly to Gemini (`gemini-3.1-flash-lite`), then OpenRouter, with no CLI or tool access. Configuration text is redacted by pattern before sending; device IDs, IP addresses and other configuration detail can still be sent, and unusual secret syntax may not match. Set `TRINETRA_LLM=off` to disable all LLM requests.
 
-**Cortex Guide** answers with the same Gemini model when a key is configured: it sends the redacted question, the sanitized digest, device names and latest recorded verdicts, gives the model no tools, and keeps the conversation in memory only. Set `CORTEX_GUIDE_PROVIDER=opencode` to use the local OpenCode agent instead (also used when no Gemini key is available or `TRINETRA_LLM=off`).
+The **Cortex Guide** drawer is currently hidden in the UI (`SHOW_GUIDE` in `frontend/src/App.jsx`). When shown, it answers with the same Gemini model when a key is configured: it sends the redacted question, the sanitized digest, device names and latest recorded verdicts, gives the model no tools, and keeps the conversation in memory only. Set `CORTEX_GUIDE_PROVIDER=opencode` to use the local OpenCode agent instead (also used when no Gemini key is available or `TRINETRA_LLM=off`).
 
 ## Optional Debian SDK workflow
 

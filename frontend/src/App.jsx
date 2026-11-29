@@ -19,6 +19,9 @@ import Autopilot from './components/Autopilot'
 import { sessionSearch } from './utils/activeSession'
 import { VIEWS } from './utils/views'
 
+// Cortex Guide is hidden for now; set to true to show it again.
+const SHOW_GUIDE = false
+
 const API = '/api'
 
 const NAV_ITEMS = [
@@ -118,7 +121,7 @@ function WorkspaceShell({ addToast, sessionBanner }) {
       </nav>
       {sessionBanner}
       <ActivityConsole api={API} session={selectedSession} toast={addToast} />
-      <GuideChat api={API} session={selectedSession} toast={addToast} />
+      {SHOW_GUIDE && <GuideChat api={API} session={selectedSession} toast={addToast} />}
       <CommandPalette api={API} session={selectedSession} />
       <DropZone session={selectedSession} />
       <Autopilot session={selectedSession} toast={addToast} />
