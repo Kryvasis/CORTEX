@@ -233,8 +233,8 @@ public class TrinetraBrain {
 
         StringBuilder prompt = new StringBuilder();
         prompt.append("You are an audit assistant. Answer the following query based on the session audit state below.\n\n");
-        prompt.append("SESSION BRAIN:\n").append(brainContent).append("\n\n");
-        prompt.append("SESSION STATE:\n").append(TrinetraJson.prettyJson(state)).append("\n\n");
+        prompt.append("SESSION BRAIN:\n").append(TrinetraRedactor.config(brainContent)).append("\n\n");
+        prompt.append("SESSION STATE:\n").append(TrinetraJson.prettyJson(forPrompt(state))).append("\n\n");
         prompt.append("QUERY: ").append(query).append("\n\n");
         prompt.append("Answer concisely, grounded only in the provided session state. If the information is not available, say so.");
 
@@ -273,6 +273,28 @@ public class TrinetraBrain {
             () -> doSuggestNext(sanitized));
     }
 
+    /**
+     * Copy of session state that is safe to send to the LLM: raw configuration
+     * output is dropped and every remaining string is redacted.
+     */
+    static Object forPrompt(Object value) {
+        if (value instanceof Map) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> e : ((Map<?, ?>) value).entrySet()) {
+                String key = String.valueOf(e.getKey());
+                if (Set.of("raw_output", "raw_stderr", "stdout", "stderr", "failed_tests").contains(key)) continue;
+                out.put(key, forPrompt(e.getValue()));
+            }
+            return out;
+        }
+        if (value instanceof List) {
+            List<Object> out = new ArrayList<>();
+            for (Object item : (List<?>) value) out.add(forPrompt(item));
+            return out;
+        }
+        return value instanceof String ? TrinetraRedactor.config((String) value) : value;
+    }
+
     /** Unlocked internal: caller must hold the session state lock. */
     private static String doSuggestNext(String sanitized) {
         Map<String, Object> state = TrinetraCommon.readJsonFile(TrinetraCommon.sessionBrainState(sanitized));
@@ -305,7 +327,7 @@ public class TrinetraBrain {
 
         StringBuilder prompt = new StringBuilder();
         prompt.append("You are a pentest strategy advisor. Based on the session state, recommend the next V-code to run.\n\n");
-        prompt.append("SESSION STATE:\n").append(TrinetraJson.prettyJson(state)).append("\n\n");
+        prompt.append("SESSION STATE:\n").append(TrinetraJson.prettyJson(forPrompt(state))).append("\n\n");
         prompt.append("AVAILABLE V-CODES: ").append(String.join(", ", availableCodes)).append("\n\n");
         prompt.append("Already run: ").append(runCodes.isEmpty() ? "none" : String.join(", ", runCodes)).append("\n\n");
         prompt.append("Target: ").append(target).append("\n\n");

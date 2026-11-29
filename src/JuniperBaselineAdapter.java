@@ -22,6 +22,7 @@ public class JuniperBaselineAdapter {
             lineNums.add(i + 1);
         }
 
+        boolean explicitSshVersion = false;
         for (int idx = 0; idx < lines.size(); idx++) {
             String line = lines.get(idx);
             int num = lineNums.get(idx);
@@ -77,24 +78,32 @@ public class JuniperBaselineAdapter {
                 b.routes.add(rn);
             }
 
-            // SSH service
+            // SSH service. Only a protocol-version statement may set an explicit
+            // version; sibling ssh statements (root-login, rate-limit, ...)
+            // must never overwrite it with the platform default.
             if (ll.contains("system services ssh")) {
+                boolean versionLine = ll.contains("protocol-version");
                 if (isDelete) {
-                    b.managementPlane.sshEnabled = false;
-                    b.managementPlane.sshEvidence.clear();
-                    b.managementPlane.sshEvidence.add(evidence);
+                    if (ll.matches("delete\\s+system\\s+services\\s+ssh")) {
+                        b.managementPlane.sshEnabled = false;
+                        b.managementPlane.sshVersion = null;
+                        explicitSshVersion = false;
+                        b.managementPlane.sshEvidence.clear();
+                        b.managementPlane.sshEvidence.add(evidence);
+                    }
                 } else {
                     b.managementPlane.sshEnabled = true;
-                    b.managementPlane.sshEvidence.clear();
-                    if (ll.contains("protocol-version v1")) {
-                        b.managementPlane.sshVersion = "1";
+                    String version = ll.contains("protocol-version v1") ? "1"
+                        : ll.contains("protocol-version v2") ? "2" : null;
+                    if (versionLine && version != null) {
+                        explicitSshVersion = true;
+                        b.managementPlane.sshVersion = version;
+                        b.managementPlane.sshEvidence.clear();
                         b.managementPlane.sshEvidence.add(evidence);
-                        b.evidenceLines.add(evidence);
-                    } else if (ll.contains("protocol-version v2")) {
-                        b.managementPlane.sshVersion = "2";
-                        b.managementPlane.sshEvidence.add(evidence);
-                    } else {
+                        if ("1".equals(version)) b.evidenceLines.add(evidence);
+                    } else if (!explicitSshVersion) {
                         b.managementPlane.sshVersion = "2"; // default v2 when just enabled
+                        b.managementPlane.sshEvidence.clear();
                         b.managementPlane.sshEvidence.add(evidence);
                     }
                 }

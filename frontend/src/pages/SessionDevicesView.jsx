@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
 import Spinner from '../components/Spinner'
-import SceneHeader from '../components/SceneHeader'
 import { rememberSession, validSession } from '../utils/activeSession'
 import { count, summarizeDevices } from '../utils/assessmentSummary'
 
@@ -140,13 +139,6 @@ export default function SessionDevicesView({ api, toast }) {
 
   return (
     <div>
-      <SceneHeader
-        index="04"
-        label="Observe"
-        title="Session devices"
-        description="Review device inventory, evidence sources, recorded outcomes, and assessment-to-assessment changes."
-      />
-
       <form onSubmit={handleSubmit} noValidate className="assessment-toolbar" aria-busy={loading}>
         <label htmlFor="devices-session">Saved session</label>
         <input

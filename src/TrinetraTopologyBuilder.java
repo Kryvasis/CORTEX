@@ -332,7 +332,7 @@ public class TrinetraTopologyBuilder {
         for (SecurityBaseline.Acl.AclEntry ae : b.acl.entries) {
             if (!"permit".equalsIgnoreCase(ae.action)) continue;
             String port = ae.proto != null ? ae.proto + " " + ae.port : ae.port;
-            boolean telnetPort = "23".equals(ae.port) || "telnet".equalsIgnoreCase(ae.port) || (ae.port != null && ae.port.contains("23"));
+            boolean telnetPort = "telnet".equalsIgnoreCase(ae.port) || portCovers(ae.port, 23);
             boolean httpPort = "80".equals(ae.port) || "www".equalsIgnoreCase(ae.port) || "443".equals(ae.port);
             boolean anyAny = (ae.src.contains("any") && ae.dst.contains("any"));
             boolean hit = (wantsTelnet && (telnetPort || anyAny)) || (wantsHttp && (httpPort || anyAny)) || (wantsSnmp && anyAny);
@@ -434,6 +434,16 @@ public class TrinetraTopologyBuilder {
             }
         }
         return paths;
+    }
+
+    /** True when a parsed ACL port ("23" or "20-25") includes the wanted port. */
+    static boolean portCovers(String port, int wanted) {
+        if (port == null) return false;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(\\d{1,5})(?:-(\\d{1,5}))?$").matcher(port.trim());
+        if (!m.matches()) return false;
+        int low = Integer.parseInt(m.group(1));
+        int high = m.group(2) == null ? low : Integer.parseInt(m.group(2));
+        return low <= wanted && wanted <= high;
     }
 
     static List<String> exposedVia(String iface, String ip, SecurityBaseline b) {

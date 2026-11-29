@@ -39,6 +39,7 @@ export default function GuideChat({ api, session, toast }) {
   const [error, setError] = useState('')
   const [draft, setDraft] = useState('')
   const [messages, setMessages] = useState([])
+  const [provider, setProvider] = useState('')
 
   const launcherRef = useRef(null)
   const closeRef = useRef(null)
@@ -104,7 +105,7 @@ export default function GuideChat({ api, session, toast }) {
     const controller = new AbortController()
     initControllerRef.current = controller
     try {
-      await readJson(await fetch(`${api}/assistant/session`, {
+      const created = await readJson(await fetch(`${api}/assistant/session`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ session: name }),
@@ -112,6 +113,7 @@ export default function GuideChat({ api, session, toast }) {
         cache: 'no-store',
       }))
       if (!aliveRef.current || sessionRef.current !== name || initControllerRef.current !== controller) return
+      setProvider(created.provider || '')
       setReady(true)
     } catch (err) {
       if (err.name !== 'AbortError' && aliveRef.current && sessionRef.current === name) {
@@ -336,8 +338,9 @@ export default function GuideChat({ api, session, toast }) {
       </header>
 
       <p className="guide-notice">
-        <strong>Advisory only.</strong> It cites recorded graph nodes and cannot change
+        <strong>Advisory only.</strong> It explains recorded evidence and cannot change
         verdicts, scores, selection or consent.
+        {provider === 'gemini' && ' Answers come from Google Gemini: your question, device names and recorded verdicts are sent to Google.'}
       </p>
 
       {error && <div id="guide-error" className="guide-error" role="alert">

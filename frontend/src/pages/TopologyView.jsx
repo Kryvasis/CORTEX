@@ -1,11 +1,14 @@
 import { useState, useMemo, useEffect, useRef, useCallback, forwardRef } from 'react'
-import { useSearchParams, Link } from 'react-router-dom'
+import { useSearchParams, useLocation, Link } from 'react-router-dom'
 import SceneHeader from '../components/SceneHeader'
-import { validSession } from '../utils/activeSession'
+import { rememberSession, validSession } from '../utils/activeSession'
+import EvidencePanel from '../components/lab/EvidencePanel'
+import { useScrollToSection } from '../utils/useScrollToSection'
 import { computeBlastLayers, computeRippleWaves, RING_META } from '../utils/blastLayers'
 import { deviceRole, sortDevices, layoutGraph, fitZoom, matchDevice, elbowPath, nodeBoxes, placeEdgeTag } from '../utils/topologyLayout'
 import '../topology.css'
 
+const SECTIONS = ['defuse', 'replay', 'city']
 const color = r => r < 0 ? 'var(--text-faint)' : r >= 80 ? 'var(--green)' : r >= 50 ? 'var(--accent)' : 'var(--red)'
 const short = (s, n) => String(s || '').length > n ? String(s).slice(0, n - 1) + '…' : String(s || '');
 const ROLE_LABEL = { firewall: 'Firewall', switch: 'Switch', cloud: 'Cloud security group', generic: 'Generic device' };
@@ -25,6 +28,11 @@ function DeviceGlyph({ role, size = 26 }) {
 
 export default function TopologyView({ api, toast }) {
   const [params, setParams] = useSearchParams()
+  const location = useLocation()
+  const defuseRef = useRef(null)
+  const replayRef = useRef(null)
+  const cityRef = useRef(null)
+  const loadedRef = useRef('')
   const [input, setInput] = useState(params.get('session') || '')
   const [topo, setTopo] = useState(null)
   const [error, setError] = useState('')
@@ -49,15 +57,19 @@ export default function TopologyView({ api, toast }) {
       const r = await fetch(`${api}/session/${encodeURIComponent(name)}/topology`)
       const d = await r.json()
       if (!r.ok) throw new Error(d.error || `Topology unavailable (${r.status})`)
+      loadedRef.current = name; setInput(name); rememberSession(name)
       setTopo(d); setSelectedId(''); setOffsets({}); setZoom(1); setSearch(''); toast('Topology loaded', 'success')
     } catch (err) { setError(err.message) } finally { setLoading(false) }
   }
   useEffect(() => { loadRef.current = load });
+  const requested = params.get('session') || '';
   useEffect(() => {
-    const requested = params.get('session') || '';
-    if (requested && !topo) loadRef.current(null, requested);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (requested && requested !== loadedRef.current) loadRef.current(null, requested);
+  }, [requested]);
+
+  // Links may ask for a section further down this page.
+  const sectionRefs = { defuse: defuseRef, replay: replayRef, city: cityRef }
+  useScrollToSection(topo ? sectionRefs[params.get('tab')] || null : null, location.key)
 
   const allNodes = useMemo(() => sortDevices(topo?.nodes || []), [topo]);
   const grid = useMemo(() => layoutGraph(allNodes.map(n => n.device_id)), [allNodes]);
@@ -91,6 +103,7 @@ export default function TopologyView({ api, toast }) {
     setSelectedId(id);
     const sp = new URLSearchParams(params);
     if (id) sp.set('device', id); else sp.delete('device');
+    sp.delete('tab'); // choosing a node must not jump to a linked section
     setParams(sp, { replace: true });
     if (opts.scrollToInspector && inspectorRef.current) inspectorRef.current.scrollIntoView({ block: 'nearest' });
   }
@@ -242,6 +255,7 @@ export default function TopologyView({ api, toast }) {
         </section>
         <DeviceInspector key={selectedId || 'none'} ref={inspectorRef} node={selected} blast={blast} onViewBlast={viewBlast} onClose={() => select('')} />
       </div>
+      {SECTIONS.map(view => <div key={view} ref={sectionRefs[view]} className="page-section"><EvidencePanel key={loadedRef.current} api={api} toast={toast} view={view} topologyData={topo} /></div>)}
       <section className="card topology-paths" aria-labelledby="topology-paths-heading">
         <div className="section-heading section-heading-compact"><div><h2 id="topology-paths-heading">Blast paths</h2><p>Each line traces an interface or ACL rule to a failing control. Protocol tags explain the transport before the rule text.</p></div></div>
         {sortDevices(allNodes).map(n => <details key={n.device_id} className="evidence-disclosure"><summary>{n.device_id} — {(n.failed_controls || []).join(', ') || 'no recorded fails'}</summary>{['V-003', 'V-006', 'V-013', 'V-057', 'V-071', 'V-108'].map(vc => <div key={vc}><strong>{vc}</strong>{((blast[n.device_id]?.[vc]) || []).length === 0 ? <span> — no path</span> : (blast[n.device_id][vc]).map((p, j) => <p key={j}><code>{p.interface || p.acl || '?'}</code> · <span className="proto-tag">{p.protocol || 'protocol not recorded'}</span> · {p.protocol_detail ? `${p.protocol_detail} · ` : ''}{p.via} · {p.effect}{p.rule ? ` · ${p.rule}` : ''}</p>)}</div>)}</details>)}

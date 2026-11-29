@@ -44,6 +44,20 @@ TRINETRA_BRIDGE_PORT=5001 make start
 8. Compare successive device observations, inspect subnet topology, export reports, and generate a signed integrity receipt after chain verification.
 9. Open Assurance to inspect executable coverage, vendor depth, accuracy status, and trust boundaries.
 
+## Evidence views
+
+**Training** shows Config X-ray and Fog of war below the unrecognized lines, **Results** shows the Time machine below its findings, and **Topology** shows Defuse (predicted fixes), Attack replay and Network city below the network graph. **Systems** combines session devices with local diagnostics. None of the views writes evidence or creates a verdict. Defuse is a Java prediction and exposure paths are config-inferred. X-ray and Defuse redact credential-like values by pattern before display; unusual secret syntax may not match, so use sanitized inputs for presentations.
+
+`Ctrl+K` opens the command palette, configuration files can be dropped anywhere in the workspace (nothing is scanned until you confirm), and **Judge autopilot** on Overview walks the demo in seven steps.
+
+## Advisory LLM and detailed reports
+
+Audit PDFs end with a **Detailed Findings Report**: per-device results, each confirmed risk with its source lines, mapped controls, remediation and verification steps, and the unresolved checks. Java renders every fact; the LLM only writes explanation, impact, remediation and verification prose, labelled AI-written and unverified. Without a reachable LLM the same report uses built-in guidance.
+
+LLM requests go over HTTPS directly to Gemini (`gemini-3.1-flash-lite`), then OpenRouter, with no CLI or tool access. Configuration text is redacted by pattern before sending; device IDs, IP addresses and other configuration detail can still be sent, and unusual secret syntax may not match. Set `TRINETRA_LLM=off` to disable all LLM requests.
+
+**Cortex Guide** answers with the same Gemini model when a key is configured: it sends the redacted question, the sanitized digest, device names and latest recorded verdicts, gives the model no tools, and keeps the conversation in memory only. Set `CORTEX_GUIDE_PROVIDER=opencode` to use the local OpenCode agent instead (also used when no Gemini key is available or `TRINETRA_LLM=off`).
+
 ## Optional Debian SDK workflow
 
 Set `TRINETRA_SBC_ENABLED=true` only for a loopback deployment with an enrolled Debian SDK device and host relay. With the flag unset or false, `make start` and every existing route behave exactly as before.
@@ -146,7 +160,7 @@ A separate 21-case synthetic regression corpus is included at `validation/synthe
 
 ## Governed training lifecycle
 
-The Training page creates `draft` rules with an author, source reference, confidence, normalized baseline field, control ID, context/OS constraints, positive and negative regression examples, priority, timestamp, version, and history. Drafts are ignored by the Java parser and ML retraining. Activation requires a different reviewer and passing regression examples; self-approval is rejected. Review updates are written atomically and active rules remain backward-compatible with legacy entries.
+The Training page creates `draft` rules (it does not activate them; activation uses `POST /api/training-rules/<rule_id>/review`) with an author, source reference, confidence, normalized baseline field, control ID, context/OS constraints, positive and negative regression examples, priority, timestamp, version, and history. Drafts are ignored by the Java parser and ML retraining. Activation requires a different reviewer and passing regression examples; self-approval is rejected. Review updates are written atomically and active rules remain backward-compatible with legacy entries.
 
 A deployment may set `TRINETRA_REVIEWER_TOKENS_FILE` to a 0600 JSON file mapping reviewer names to opaque tokens and send `X-Cortex-Reviewer` / `X-Cortex-Reviewer-Token` on activation. The bridge verifies the token with `hmac.compare_digest`, uses the authenticated name for self-approval checks and history, and never stores the token. Without that file the documented local body-only flow remains unchanged. This is proof-of-possession for one workflow, not a user directory, SSO or RBAC.
 
@@ -203,6 +217,9 @@ make doctor
 | POST | `/api/session/<name>/devices/<device_id>/remediation-plan` | File-relative unified diff from stored or supplied config (no persistence, no chain write) |
 | POST | `/api/session/<name>/devices/<device_id>/remediation-preview` | In-memory predicted before/after/delta; server-builds patched when omitted |
 | GET | `/api/session/<name>/topology` | Subnet graph, CDP/LLDP edges, per-device blast paths |
+| GET | `/api/session/<name>/lab/timeline` | Per-device assessment history for Lab views |
+| GET | `/api/session/<name>/devices/<device_id>/lab/xray` | Redacted stored config annotated with recorded evidence lines |
+| POST | `/api/session/<name>/devices/<device_id>/lab/defuse` | Predicted verdicts for a server-built patch (no persistence) |
 | GET | `/api/session/<name>/audit-report/pdf` | Export session PDF |
 | GET | `/api/session/<name>/devices/<device_id>/pdf` | Export per-device PDF |
 | POST | `/api/session/<name>/train` | Propose a governed training rule |

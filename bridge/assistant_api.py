@@ -1,8 +1,10 @@
-"""Advisory-only bridge to a local OpenCode ``cortex-guide`` session.
+"""Advisory-only Cortex Guide, answered by Gemini or a local OpenCode session.
 
-The agent explains recorded evidence; it never creates verdicts, scores,
-selections, consent or device scope. Every outbound call stays on loopback,
-uses a short timeout, and returns only generic errors to the browser.
+The guide explains recorded evidence; it never creates verdicts, scores,
+selections, consent or device scope. ``CORTEX_GUIDE_PROVIDER`` selects
+``gemini`` or ``opencode``; by default Gemini is used when a key is configured
+and LLM use is not off. OpenCode calls stay on loopback. Both use short
+timeouts and return only generic errors to the browser.
 """
 
 from __future__ import annotations
@@ -27,9 +29,10 @@ import requests
 from flask import Blueprint, jsonify, request
 
 try:
-    from bridge import evidence_graph
+    from bridge import evidence_graph, gemini_guide
 except ImportError:
     import evidence_graph
+    import gemini_guide
 
 assistant_bp = Blueprint("assistant", __name__)
 
@@ -478,9 +481,21 @@ def _assistant_reply_state(raw: list[dict], after: str) -> tuple[list[dict], boo
     return result[-MAX_MESSAGES:], failed, True
 
 
+def _provider(root: Path) -> str:
+    chosen = os.getenv("CORTEX_GUIDE_PROVIDER", "auto").strip().lower()
+    if chosen in ("gemini", "opencode"):
+        return chosen
+    return "gemini" if gemini_guide.available(root) else "opencode"
+
+
 @assistant_bp.get("/api/assistant/health")
 @expensive_guard
 def assistant_health():
+    root = _root()
+    if _provider(root) == "gemini":
+        if not gemini_guide.available(root):
+            return _error("advisory assistant is unavailable", 503)
+        return jsonify({"provider": "gemini", "model": gemini_guide.MODEL, "agent": AGENT_NAME}), 200
     try:
         _check_service()
     except AssistantError:
@@ -506,10 +521,25 @@ def create_assistant_session():
     except (OSError, ValueError, FileNotFoundError):
         return _error("assistant digest is unavailable", 500)
 
+    if _provider(root) == "gemini":
+        if not gemini_guide.available(root):
+            return _error("advisory assistant session is unavailable", 503)
+        assistant_id = _assistant_id(root, session)
+        if not assistant_id or not assistant_id.startswith(gemini_guide.ID_PREFIX):
+            assistant_id = gemini_guide.new_conversation()
+            try:
+                _save_session(root, session, assistant_id)
+            except OSError:
+                return _error("assistant session could not be recorded", 500)
+        _record(session, "assistant session ready")
+        return jsonify({"assistant_session_id": assistant_id, "agent": AGENT_NAME,
+                        "provider": "gemini", "model": gemini_guide.MODEL}), 200
+
     try:
         _check_service(root)
         assistant_id = _assistant_id(root, session)
-        if not assistant_id:
+        # A conversation created by the other provider cannot be reused.
+        if not assistant_id or assistant_id.startswith(gemini_guide.ID_PREFIX):
             created = _opencode_request("POST", "/api/session", {
                 "title": f"Cortex {session}",
                 "agent": AGENT_NAME,
@@ -556,6 +586,22 @@ def queue_assistant_message():
     if not _MESSAGE_ID_RE.fullmatch(message_id):
         return _error("invalid message_id", 400)
 
+    gemini = _provider(root) == "gemini"
+    if gemini != assistant_id.startswith(gemini_guide.ID_PREFIX):
+        return _error("advisory assistant session expired; recreate it", 409)
+    if gemini:
+        if not gemini_guide.available(root):
+            return _error("assistant message could not be queued", 503)
+        try:
+            digest_text = write_digest(root, session).read_text(encoding="utf-8")
+            gemini_guide.ask(root, assistant_id, message_id, text, digest_text, session)
+        except gemini_guide.GeminiError:
+            return _error("assistant message could not be queued", 503)
+        except (OSError, ValueError):
+            return _error("assistant digest is unavailable", 500)
+        _record(session, "assistant message queued")
+        return jsonify({"message_id": message_id, "status": "queued"}), 202
+
     try:
         digest = write_digest(root, session)
         _opencode_request("POST", f"/api/session/{assistant_id}/prompt", {
@@ -592,6 +638,8 @@ def read_assistant_messages():
     after = str(request.args.get("after") or "").strip()
     if after and not _MESSAGE_ID_RE.fullmatch(after):
         return _error("invalid after message id", 400)
+    if assistant_id.startswith(gemini_guide.ID_PREFIX):
+        return jsonify({"messages": gemini_guide.replies(assistant_id, after)[-MAX_MESSAGES:]}), 200
     if after:
         # Best-effort bounded wait so a follow-up poll usually sees the reply.
         try:

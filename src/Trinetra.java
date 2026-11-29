@@ -545,21 +545,10 @@ public class Trinetra {
 
         // 5. Check AI integration
         System.out.println("\n[5] AI Integration");
-        String geminiPath = System.getProperty("user.home") + "/.npm-global/bin/gemini";
-        File geminiCli = new File(geminiPath);
-        System.out.println("  Gemini CLI: " + (geminiCli.exists() ? "INSTALLED" : "NOT FOUND (OpenRouter fallback available)"));
-        String geminiKey = System.getenv("GEMINI_API_KEY");
-        if (geminiKey == null) {
-            // Check settings.json
-            File settingsFile = new File(System.getProperty("user.home"), ".gemini/settings.json");
-            if (settingsFile.exists()) {
-                System.out.println("  GEMINI_API_KEY: SET (via ~/.gemini/settings.json)");
-            } else {
-                System.out.println("  GEMINI_API_KEY: NOT SET (OpenRouter fallback available)");
-            }
-        } else {
-            System.out.println("  GEMINI_API_KEY: SET (via environment)");
-        }
+        System.out.println("  Gemini API: direct HTTPS, model " + TrinetraLlm.GEMINI_MODEL
+            + (TrinetraLlm.disabled() ? " (disabled by TRINETRA_LLM=off)" : ""));
+        System.out.println("  GEMINI_API_KEY: " + (TrinetraCommon.readGeminiApiKey() != null
+            ? "SET" : "NOT SET (OpenRouter fallback available)"));
         Path orKey = TrinetraCommon.TRI_CONFIG_DIR.resolve("openrouter_api_key");
         if (Files.exists(orKey)) {
             System.out.println("  OpenRouter key: SET (via ~/.trinetra/openrouter_api_key)");

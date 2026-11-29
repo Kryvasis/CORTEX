@@ -140,7 +140,7 @@ public class TrinetraNarrativeGenerator {
         return meta;
     }
 
-    private static String safeLlm(String prompt) {
+    static String safeLlm(String prompt) {
         try {
             return llmCall.apply(prompt);
         } catch (Exception e) {
@@ -251,7 +251,7 @@ public class TrinetraNarrativeGenerator {
         p.append("You are an evidence reporting assistant for Cortex, a configuration assessment prototype.\n\n");
         p.append("SCOPE: compliance_percentage is a mapped-check pass rate, NOT framework compliance or certification. Only verdict fail is a failed check. manual_review, error, and not_tested are unresolved evidence, never failures. Mappings do not establish effectiveness, a framework violation, legal liability, or authorization to operate. Do not infer facts not present in the evidence.\n\n");
         p.append("SCORER OUTPUT (deterministic, EXACT and FINAL — the authoritative data):\n");
-        p.append(TrinetraJson.prettyJson(scoreData)).append("\n\n");
+        p.append(TrinetraJson.prettyJson(compactScore(scoreData))).append("\n\n");
         p.append("PER-TEST SUPPORTING CONTEXT (reference test IDs verbatim; do NOT derive any new numbers from this section):\n");
         if (perTestLines.isEmpty()) p.append("- (none)\n");
         else p.append(String.join("\n", perTestLines)).append("\n");
@@ -270,6 +270,25 @@ public class TrinetraNarrativeGenerator {
         p.append("Then ONE short paragraph interpreting unmapped_tests: these tests were executed but are not yet mapped in the compliance manifest, so they are NOT counted as compliance failures — they are mapping backlog only.\n");
         p.append("Return ONLY the markdown narrative text.\n");
         return p.toString();
+    }
+
+    /**
+     * Scorer output without per-result evidence rows. The narrative only needs
+     * framework figures; sending rows leaks evidence and invites new counts.
+     */
+    private static Map<String, Object> compactScore(Map<String, Object> score) {
+        Map<String, Object> out = new LinkedHashMap<>(score);
+        out.remove("configuration_reviews");
+        Map<String, Object> frameworks = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> e : TrinetraCommon.getMap(score, "frameworks").entrySet()) {
+            if (!(e.getValue() instanceof Map)) continue;
+            @SuppressWarnings("unchecked")
+            Map<String, Object> framework = new LinkedHashMap<>((Map<String, Object>) e.getValue());
+            framework.remove("results");
+            frameworks.put(e.getKey(), framework);
+        }
+        out.put("frameworks", frameworks);
+        return out;
     }
 
     private static String buildRetryPrompt(String basePrompt,

@@ -1,7 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import Spinner from '../components/Spinner'
-import SceneHeader from '../components/SceneHeader'
 
 export default function DashboardView({ api, toast }) {
   const [loading, setLoading] = useState(false)
@@ -112,13 +111,6 @@ export default function DashboardView({ api, toast }) {
     : 0
   return (
     <div>
-      <SceneHeader
-        index="05"
-        label="Verify"
-        title="System status"
-        description="Verify local services, evidence integrity, and saved assessment availability."
-      />
-
       <button type="button" className="btn-primary page-primary-action" onClick={loadDoctor} disabled={loading || saving}>
         {loading ? <><Spinner size={14} /> Running diagnostics…</> : 'Run system diagnostics'}
       </button>
@@ -223,7 +215,8 @@ export default function DashboardView({ api, toast }) {
                           Results
                         </Link>
                         <Link
-                          to={`/devices?session=${encodeURIComponent(s)}`}
+                          to={`/systems?session=${encodeURIComponent(s)}`}
+                          onClick={() => window.scrollTo({ top: 0 })}
                           className="btn-secondary"
                         >
                           Devices

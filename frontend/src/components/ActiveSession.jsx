@@ -77,8 +77,8 @@ export default function ActiveSession({ api, children }) {
       writeSession(active, Date.now() - IDLE_TIMEOUT)
       setExpiredName(active)
       setActive('')
-      setNotice('Session removed from the list. Its saved evidence can be restored in System.')
-      navigate('/system', { replace: true })
+      setNotice('Session removed from the list. Its saved evidence can be restored in Systems.')
+      navigate('/systems', { replace: true })
     }
     window.addEventListener('cortex:session-removed', removed)
     return () => window.removeEventListener('cortex:session-removed', removed)

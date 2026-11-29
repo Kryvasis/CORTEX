@@ -3,8 +3,7 @@ import { BrowserRouter, Routes, Route, NavLink, Navigate, useLocation, useNaviga
 import UploadView from './pages/UploadView'
 import ResultsView from './pages/ResultsView'
 import TrainingView from './pages/TrainingView'
-import DashboardView from './pages/DashboardView'
-import SessionDevicesView from './pages/SessionDevicesView'
+import SystemsView from './pages/SystemsView'
 import Toast from './components/Toast'
 import ThreatField from './components/ThreatField'
 import OverviewView from './pages/OverviewView'
@@ -14,7 +13,11 @@ import ActivityConsole from './components/ActivityConsole'
 import AssuranceView from './pages/AssuranceView'
 import TopologyView from './pages/TopologyView'
 import GuideChat from './components/GuideChat'
+import CommandPalette from './components/CommandPalette'
+import DropZone from './components/DropZone'
+import Autopilot from './components/Autopilot'
 import { sessionSearch } from './utils/activeSession'
+import { VIEWS } from './utils/views'
 
 const API = '/api'
 
@@ -23,10 +26,9 @@ const NAV_ITEMS = [
   { to: '/upload', label: 'Upload & collect' },
   { to: '/results', label: 'Results' },
   { to: '/training', label: 'Training' },
-  { to: '/devices', label: 'Devices' },
   { to: '/topology', label: 'Topology' },
   { to: '/assurance', label: 'Assurance' },
-  { to: '/system', label: 'System' },
+  { to: '/systems', label: 'Systems' },
 ]
 
 const TITLES = {
@@ -34,10 +36,9 @@ const TITLES = {
   '/website': 'Website Analysis',
   '/results': 'Results & evidence',
   '/training': 'Training Loop',
-  '/devices': 'Session Devices',
+  '/systems': 'Systems',
   '/topology': 'Topology & blast-radius',
   '/dashboard': 'Overview',
-  '/system': 'System Status',
   '/assurance': 'Assurance & Verification',
 }
 
@@ -78,6 +79,12 @@ function IntroExperience({ entering, onOpen }) {
   )
 }
 
+/** Old /lab links open the page that now hosts the requested view. */
+function legacyLabPath(search) {
+  const view = VIEWS.find(item => item.id === new URLSearchParams(search).get('tab'))
+  return `${view?.page || '/topology'}${search}`
+}
+
 function WorkspaceShell({ addToast, sessionBanner }) {
   const location = useLocation()
   const selectedSession = new URLSearchParams(location.search).get('session') || ''
@@ -105,12 +112,16 @@ function WorkspaceShell({ addToast, sessionBanner }) {
               </NavLink>
             ))}
           </div>
+          <button type="button" className="palette-trigger" onClick={() => window.dispatchEvent(new CustomEvent('cortex:palette'))} aria-label="Open command palette (Control K)">Ctrl K</button>
           <span className="nav-meta" aria-label="Local assessor workspace is ready"><i aria-hidden="true" />Local assessor workspace</span>
         </div>
       </nav>
       {sessionBanner}
       <ActivityConsole api={API} session={selectedSession} toast={addToast} />
       <GuideChat api={API} session={selectedSession} toast={addToast} />
+      <CommandPalette api={API} session={selectedSession} />
+      <DropZone session={selectedSession} />
+      <Autopilot session={selectedSession} toast={addToast} />
       <main className="container app-main" id="main-content" tabIndex={-1}>
         <div key={location.pathname} className="route-stage">
           <WorkspaceErrorBoundary><Routes>
@@ -119,10 +130,12 @@ function WorkspaceShell({ addToast, sessionBanner }) {
             <Route path="/website" element={<Navigate to="/upload?source=website" replace />} />
             <Route path="/results" element={<ResultsView api={API} toast={addToast} />} />
             <Route path="/training" element={<TrainingView api={API} toast={addToast} />} />
-            <Route path="/devices" element={<SessionDevicesView api={API} toast={addToast} />} />
+            <Route path="/systems" element={<SystemsView api={API} toast={addToast} />} />
+            <Route path="/devices" element={<Navigate to={`/systems${location.search}`} replace />} />
             <Route path="/topology" element={<TopologyView api={API} toast={addToast} />} />
+            <Route path="/lab" element={<Navigate to={legacyLabPath(location.search)} replace />} />
             <Route path="/dashboard" element={<OverviewView api={API} />} />
-            <Route path="/system" element={<DashboardView api={API} toast={addToast} />} />
+            <Route path="/system" element={<Navigate to={`/systems${location.search}`} replace />} />
             <Route path="/assurance" element={<AssuranceView api={API} toast={addToast} />} />
             <Route path="*" element={<div className="empty-state card"><h1>Page not found</h1><p>Choose a workspace page from the navigation.</p><NavLink to="/dashboard">Return to overview</NavLink></div>} />
           </Routes></WorkspaceErrorBoundary>

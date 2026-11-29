@@ -33,7 +33,7 @@ JAVA_TEST_CLASSES := TrinetraNormalizedResultsTest TrinetraAuditTest \
                      TrinetraComplianceScorerTest TrinetraNarrativeGeneratorTest \
                      TrinetraAuditReportBuilderTest TrinetraJuniperConnectorTest \
                      TrinetraMultiVendorE2ETest TrainingNormalizationTest MultiVendorSemanticFixtureTest \
-                     ConfigObservationsVendorTest TrinetraSbcDeviceProvenanceTest
+                     ConfigObservationsVendorTest TrinetraSbcDeviceProvenanceTest TrinetraExposureRegressionTest TrinetraLlmSafetyTest
 RUNTIME_CP        := $(CURDIR)/$(OUT_DIR):$(CURDIR)/lib/*
 
 # ================================================================
@@ -50,7 +50,7 @@ help:
 	@echo "  make install      Install 'trinetra' as global command"
 	@echo "  make uninstall    Remove global 'trinetra' command"
 	@echo "  make doctor       Run system diagnostics"
-	@echo "  make test-gemini  Test Gemini CLI connectivity"
+	@echo "  make test-gemini  Test Gemini API connectivity"
 	@echo ""
 
 # ================================================================
@@ -126,15 +126,8 @@ doctor: compile
 	@java -Dtrinetra.root=$(CURDIR) -cp $(OUT_DIR) Trinetra -doctor
 
 # ================================================================
-# test-gemini -- verify Gemini CLI is working
+# test-gemini -- verify the Gemini API through Cortex's client
 # ================================================================
-test-gemini:
-	@echo "Testing Gemini CLI..."
-	@GEMINI_API_KEY=$$(python3 -c "import json; print(json.load(open('$(HOME)/.gemini/settings.json'))['apiKey'])" 2>/dev/null); \
-	if [ -z "$$GEMINI_API_KEY" ]; then \
-		echo "ERROR: No Gemini API key found in ~/.gemini/settings.json"; \
-		exit 1; \
-	fi; \
-	echo "API key: found"; \
-	GEMINI_API_KEY="$$GEMINI_API_KEY" ~/.npm-global/bin/gemini -m gemini-2.5-flash-lite -p "say OK" --yolo --skip-trust 2>&1 | \
-		grep -v "YOLO mode" | grep -v "Ripgrep" | grep -v "Approval mode" || echo "ERROR: Gemini CLI failed"
+test-gemini: compile
+	@echo "Testing the Gemini API through Cortex..."
+	@java -Dtrinetra.root=$(CURDIR) -cp $(OUT_DIR) TrinetraBridgeHelper nlp-suggest "ip ssh version 1" Cisco

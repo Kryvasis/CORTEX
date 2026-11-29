@@ -20,6 +20,7 @@ try:
     from bridge.website import bp as website_bp
     from bridge.sbc_api import sbc_bp
     from bridge.assistant_api import assistant_bp
+    from bridge.lab_api import lab_bp
     from bridge.evidence_graph import (
         build_graph as build_evidence_graph,
         export_graph as export_evidence_graph,
@@ -34,6 +35,7 @@ except ImportError:
     from website import bp as website_bp
     from sbc_api import sbc_bp
     from assistant_api import assistant_bp
+    from lab_api import lab_bp
     from evidence_graph import (
         build_graph as build_evidence_graph,
         export_graph as export_evidence_graph,
@@ -79,6 +81,8 @@ app.register_blueprint(sbc_bp)
 # Advisory chat routes are always registered; they fail closed (503) when the
 # local OpenCode service or the named cortex-guide agent is unavailable.
 app.register_blueprint(assistant_bp)
+# Read-only visual views over recorded evidence (Lab workspace).
+app.register_blueprint(lab_bp)
 install_request_boundary(app)
 
 # Atomic replace protects readers from partial JSON, while this lock also
@@ -490,6 +494,53 @@ def authenticated_reviewer():
 def markdown_cells(line):
     """Preserve empty metadata columns and escaped pipes in evidence tables."""
     return [cell.strip().replace("\\|", "|") for cell in re.split(r"(?<!\\)\|", line.strip().removeprefix("|").removesuffix("|"))]
+
+DETAILED_START = "<!-- detailed-report:start -->"
+DETAILED_END = "<!-- detailed-report:end -->"
+
+
+def split_detailed_report(markdown):
+    """Separate the Java-written detailed findings section from the report body."""
+    start = markdown.rfind(DETAILED_START)
+    end = markdown.rfind(DETAILED_END)
+    if start < 0 or end <= start:
+        return markdown, ""
+    return (markdown[:start] + markdown[end + len(DETAILED_END):],
+            markdown[start + len(DETAILED_START):end])
+
+
+def detailed_report_flowables(section, styles):
+    """Render the detailed section's small Markdown subset as escaped PDF text."""
+    if not section.strip():
+        return []
+    from xml.sax.saxutils import escape
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.platypus import PageBreak, Paragraph
+
+    body = ParagraphStyle("detailBody", parent=styles["Normal"], fontSize=9, leading=13, spaceAfter=3)
+    bullet = ParagraphStyle("detailBullet", parent=body, leftIndent=14, bulletIndent=4)
+    source = ParagraphStyle("detailSource", parent=bullet, fontName="Courier", fontSize=8, leading=11)
+    headings = {"## ": styles["Heading1"], "### ": styles["Heading2"], "#### ": styles["Heading3"]}
+
+    def inline(text):
+        return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", escape(text))
+
+    flowables = [PageBreak()]
+    for raw in section.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        marker = next((key for key in headings if line.startswith(key)), None)
+        if marker:
+            flowables.append(Paragraph(escape(line[len(marker):]), headings[marker]))
+        elif line.startswith("- Source: `"):
+            flowables.append(Paragraph(escape(line[len("- Source: `"):].rstrip("`")), source, bulletText=">"))
+        elif line.startswith("- "):
+            flowables.append(Paragraph(inline(line[2:]), bullet, bulletText="-"))
+        else:
+            flowables.append(Paragraph(inline(line), body))
+    return flowables
+
 
 # ── Health ──
 @app.route("/api/health", methods=["GET"])
@@ -928,7 +979,7 @@ def audit_report(name):
     tr_args = ["-audit-report", name]
     if fw_filter:
         tr_args += ["--frameworks", ",".join(fw_filter)]
-    rc, out, err = run_trinetra(tr_args, timeout=120)
+    rc, out, err = run_trinetra(tr_args, timeout=180)
     if rc != 0:
         msg = (err.strip() or out.strip()) or "audit-report failed"
         if "not found" in msg.lower() or "no readable" in msg.lower():
@@ -2145,25 +2196,15 @@ def nlp_suggest():
     if any(c in line for c in [';', '&', '|', '`', '\n', '\r']):
         return error_response("injection characters detected", 400)
     try:
-        rc, out, err = run_java_helper("TrinetraBridgeHelper", ["nlp-suggest", line.strip(), vendor if isinstance(vendor, str) else ""], timeout=30)
-        if rc != 0 and "LLM unavailable" not in (out + err):
-            # Try to parse even if non-zero, fallback to empty
+        rc, out, err = run_java_helper("TrinetraBridgeHelper", ["nlp-suggest", line.strip(), vendor if isinstance(vendor, str) else ""], timeout=100)
+        # The helper pretty-prints one JSON object, possibly after log lines.
+        start, end = out.find("{"), out.rfind("}")
+        if start >= 0 and end > start:
             try:
-                data = json.loads(out.strip())
-                return jsonify(data), 200
-            except:
+                return jsonify(json.loads(out[start:end + 1], strict=False)), 200
+            except ValueError:
                 pass
-            return jsonify({"line": line.strip(), "nlp": None, "note": "NLP unavailable"}), 200
-        try:
-            data = json.loads(out.strip().split("\n")[-1] if "\n" in out else out.strip())
-            # Find JSON part
-            j_start = out.find("{")
-            j_end = out.rfind("}")
-            if j_start >= 0 and j_end >= 0:
-                data = json.loads(out[j_start:j_end+1])
-            return jsonify(data), 200
-        except Exception as je:
-            return jsonify({"line": line.strip(), "nlp": None, "error": f"parse failed: {je}", "raw": out[:500]}), 200
+        return jsonify({"line": line.strip(), "nlp": None, "note": "NLP unavailable"}), 200
     except Exception as e:
         return jsonify({"line": line.strip(), "nlp": None, "error": str(e)[:200]}), 200
 
@@ -2380,7 +2421,7 @@ def audit_report_pdf(name):
     tr_args = ["-audit-report", name]
     if fw_filter:
         tr_args += ["--frameworks", ",".join(fw_filter)]
-    rc, out, err = run_trinetra(tr_args, timeout=120)
+    rc, out, err = run_trinetra(tr_args, timeout=180)
     if rc != 0:
         status = 404 if any(term in (err.strip() or out.strip()).lower() for term in ("not found", "no readable")) else 500
         return opaque_pdf_error(status)
@@ -2422,6 +2463,7 @@ def audit_report_pdf(name):
         snapshot = freeze_pdf_snapshot(
             name, "session-audit-report", fw_filter, status_data, md_content, generated_at
         )
+        md_content, detailed_section = split_detailed_report(md_content)
 
         # Build PDF in memory — landscape for 9-col evidence table (Device+Serial+Hardware+OS+Test+Verdict+Severity+Timestamp)
         buffer = io.BytesIO()
@@ -2687,6 +2729,7 @@ def audit_report_pdf(name):
         story.append(Paragraph("Note: PCI-DSS and SOC2 are shown as <b>bonus/additional coverage</b> only. PS-required frameworks are CIS, NIST 800-53, ISO 27001, and STIG (STIG controls: CISC-ND/JUSX-ND via DISA STIG Viewer).", normal_style))
         story.append(Spacer(1, 6))
         story.append(Paragraph("Generated by Cortex — configuration evidence assessment (live SSH optional). Collection method is recorded per device. Review findings before remediation.", normal_style))
+        story.extend(detailed_report_flowables(detailed_section, styles))
 
         doc.build(story)
         pdf_bytes = buffer.getvalue()
@@ -2717,7 +2760,7 @@ def device_audit_pdf(name, device_id):
         return error_response("invalid session or device identifier", 400)
     fw_filter = get_framework_filter()
     fw_arg = ",".join(fw_filter) if fw_filter else "_"
-    rc, out, err = run_java_helper("TrinetraBridgeHelper", ["device-audit-report", name, device_id, fw_arg], timeout=120)
+    rc, out, err = run_java_helper("TrinetraBridgeHelper", ["device-audit-report", name, device_id, fw_arg], timeout=180)
     if rc != 0:
         status = 404 if "not found" in (err.strip() or out.strip()).lower() else 500
         return opaque_pdf_error(status)
@@ -2738,6 +2781,7 @@ def device_audit_pdf(name, device_id):
             name, "device-audit-report", fw_filter, status_data, md_content, generated_at,
             {"kind": "device", "device_id": device_id},
         )
+        md_content, detailed_section = split_detailed_report(md_content)
         # Reuse PDF logic but title is device-specific
         from reportlab.lib.pagesizes import letter, landscape
         from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
@@ -2824,6 +2868,7 @@ def device_audit_pdf(name, device_id):
                     if len(baseline_text)>40: break
             for l in baseline_text[:40]:
                 story.append(Paragraph(xml_escape(l[:200]), small_style))
+        story.extend(detailed_report_flowables(detailed_section, styles))
         doc.build(story)
         pdf_bytes=buffer.getvalue(); buffer.close()
         from flask import Response

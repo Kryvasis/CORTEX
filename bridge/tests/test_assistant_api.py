@@ -19,6 +19,12 @@ TEMP_PATH = "/tmp/private-staging/router.cfg"
 TOKEN = "opencode-browser-must-never-see-this"
 
 
+@pytest.fixture(autouse=True)
+def _use_opencode(monkeypatch):
+    """These tests cover the OpenCode provider and must never call out."""
+    monkeypatch.setenv("CORTEX_GUIDE_PROVIDER", "opencode")
+
+
 def _write_json(path: Path, payload, *, private: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8")

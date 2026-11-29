@@ -171,7 +171,8 @@ public class TrinetraAuditReportBuilder {
                                   evidenceByFramework, narrativeSections,
                                   narrative, templateMode, aggregate,
                                   chain, auditUuids, skipped, deviceDetails,
-                                  scriptEvidence, evidenceJsonName, evidenceMdName) + renderConfigurationReviews(score));
+                                  scriptEvidence, evidenceJsonName, evidenceMdName) + renderConfigurationReviews(score)
+                + TrinetraDetailedReport.render(sanitized, null, frameworkFilter));
 
         Map<String, Object> out = TrinetraCommon.newMap();
         out.put("session_name", sanitized);
@@ -282,7 +283,8 @@ public class TrinetraAuditReportBuilder {
             evidenceByFramework, narrativeSections, narrative, templateMode, aggregate,
             chain, auditUuids, deviceDetails.getOrDefault(did, Map.of()),
             baselines.get(did), scriptEvidence, evidenceJsonName, evidenceMdName, frameworkFilter);
-        TrinetraCommon.atomicWriteFile(devicePath, deviceReport + renderConfigurationReviews(score) + renderBaselineSection(baselines.get(did)));
+        TrinetraCommon.atomicWriteFile(devicePath, deviceReport + renderConfigurationReviews(score) + renderBaselineSection(baselines.get(did))
+            + TrinetraDetailedReport.render(sanitized, did, frameworkFilter));
 
         Map<String, Object> out = TrinetraCommon.newMap();
         out.put("session_name", sanitized);

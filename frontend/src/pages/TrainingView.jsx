@@ -1,12 +1,10 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
-import { useSearchParams, Link } from 'react-router-dom'
+import { useState, useEffect, useRef } from 'react'
+import { useSearchParams, useLocation, Link } from 'react-router-dom'
 import Spinner from '../components/Spinner'
 import SceneHeader from '../components/SceneHeader'
 import { rememberSession, validSession } from '../utils/activeSession'
-
-const safeReference = value => {
-  try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) ? url.href : '' } catch { return '' }
-}
+import EvidencePanel from '../components/lab/EvidencePanel'
+import { useScrollToSection } from '../utils/useScrollToSection'
 
 const CONTROL_IDS = ['V-003','V-004','V-005','V-006','V-007','V-008','V-010','V-013','V-056','V-057','V-058','V-059','V-070','V-071','V-073','V-074','V-087','V-088','V-104','V-105','V-106','V-107','V-108','V-110','V-113','V-118','V-144','V-145']
 const BASELINE_FIELDS = [
@@ -33,6 +31,13 @@ const BOOLEAN_FIELDS = new Set(BASELINE_FIELDS.map(([value]) => value).filter(va
 export default function TrainingView({ api, toast }) {
   const [params] = useSearchParams()
   const sessionParam = params.get('session') || ''
+  // Links may ask for a section further down this page.
+  const location = useLocation()
+  const xrayRef = useRef(null)
+  const fogRef = useRef(null)
+  const section = params.get('tab')
+  const sectionRef = !sessionParam ? null : section === 'xray' ? xrayRef : section === 'fog' ? fogRef : null
+  useScrollToSection(sectionRef, location.key)
   const [session, setSession] = useState(sessionParam)
   const [inputSession, setInputSession] = useState(sessionParam)
   const [loading, setLoading] = useState(false)
@@ -76,24 +81,8 @@ export default function TrainingView({ api, toast }) {
   const [autofixing, setAutofixing] = useState(false)
   const [reviewHints, setReviewHints] = useState({}) // line -> { reason, advisory }
   const [mlStatus, setMlStatus] = useState(null)
-  const [draftRules, setDraftRules] = useState([])
-  const [reviewer, setReviewer] = useState('')
-  const [reviewingRule, setReviewingRule] = useState('')
-  const [reviewError, setReviewError] = useState('')
   const abortRef = useRef(null)
   useEffect(() => () => { abortRef.current?.abort(); abortRef.current = null }, [])
-
-  const loadDraftRules = useCallback(async () => {
-    try {
-      const response = await fetch(`${api}/training-rules?status=draft`)
-      const data = await response.json()
-      if (!response.ok) throw new Error(data.error || 'Draft rules are unavailable')
-      setDraftRules(Array.isArray(data.entries) ? data.entries : [])
-    } catch (err) {
-      setReviewError(err.message)
-    }
-  }, [api])
-  useEffect(() => { loadDraftRules() }, [loadDraftRules])
 
   useEffect(() => {
     if (sessionParam && sessionParam !== session) {
@@ -152,7 +141,6 @@ export default function TrainingView({ api, toast }) {
       const body = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(body.error || `Auto-fix failed: ${response.status}`)
       setAutofix(body)
-      await loadDraftRules()
       return body
     } catch (err) {
       if (err.name === 'AbortError' || signal?.aborted) throw err
@@ -318,9 +306,7 @@ export default function TrainingView({ api, toast }) {
         throw new Error(err.error || `Training failed: ${res.status}`)
       }
       if (abortRef.current !== controller) return
-      const body = await res.json()
       toast('Draft rule saved for independent review', 'success')
-      setDraftRules(current => [body.entry, ...current.filter(item => item.rule_id !== body.entry.rule_id)])
       // Clear form
       setSelectedLine(null)
       setPattern('')
@@ -390,28 +376,6 @@ export default function TrainingView({ api, toast }) {
     setNonMatchingExample('hostname example-device')
     setPriority('0')
     setTrainErrors({})
-  }
-
-  const reviewRule = async (ruleId) => {
-    if (!reviewer.trim() || reviewingRule) {
-      setReviewError('Enter the independent reviewer name before approval.')
-      return
-    }
-    setReviewingRule(ruleId); setReviewError('')
-    try {
-      const response = await fetch(`${api}/training-rules/${encodeURIComponent(ruleId)}/review`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'approve', reviewer: reviewer.trim() }),
-      })
-      const data = await response.json()
-      if (!response.ok) throw new Error(data.error || 'Rule approval failed')
-      setDraftRules(current => current.filter(item => item.rule_id !== ruleId))
-      toast('Training rule approved and activated', 'success')
-    } catch (err) {
-      setReviewError(err.message)
-    } finally {
-      setReviewingRule('')
-    }
   }
 
   return (
@@ -500,7 +464,7 @@ export default function TrainingView({ api, toast }) {
       {!loading && hasLoaded && unrecognized.length === 0 && !error && (
         <div className="empty-state card">
           <h3>{totalBefore > 0 ? 'AI queue cleared' : 'No unrecognized lines'}</h3>
-          <p>{totalBefore > 0 ? 'Every line has either a governed AI draft or a saved label. Drafts remain inert until a different reviewer approves them; re-upload after approval to verify recognition.' : 'No unrecognized lines were returned. Pattern recognition is not proof that this configuration is secure.'}</p>
+          <p>{totalBefore > 0 ? 'Every line has either a governed AI draft or a saved label. Drafts remain inert until a different reviewer approves them through the review API; re-upload after approval to verify recognition.' : 'No unrecognized lines were returned. Pattern recognition is not proof that this configuration is secure.'}</p>
         </div>
       )}
 
@@ -694,13 +658,6 @@ export default function TrainingView({ api, toast }) {
         </div>
       )}
 
-      <section className="card rule-review-panel" aria-labelledby="rule-review-heading">
-        <div className="section-heading"><div><h2 id="rule-review-heading">Rule approval queue</h2><p>Draft rules remain inert until a different operator reviews and activates them.</p></div><span className="badge badge-review">{draftRules.length} drafts</span></div>
-        <div className="rule-review-toolbar"><label htmlFor="training-reviewer">Independent reviewer</label><input id="training-reviewer" maxLength={80} value={reviewer} onChange={event => setReviewer(event.target.value)} placeholder="Reviewer name" /></div>
-        {reviewError && <p className="field-error" role="alert">{reviewError}</p>}
-        {draftRules.length === 0 ? <p className="field-help">No draft rules are waiting for approval.</p> : <div className="rule-review-list">{draftRules.map(rule => <article key={rule.rule_id} className="rule-review-item"><div><strong>{rule.vendor} · {rule.security_category || 'Unclassified'}</strong>{rule.origin === 'ai-autofix:v1' && <span className="badge badge-info ai-draft-badge">AI auto-fix draft</span>}<code>{rule.pattern}</code><span>{rule.v_code || 'Recognition only'} · {rule.baseline_field || 'No baseline mutation'}{rule.value ? ` = ${rule.value}` : ''}</span><span>Author: {rule.author || 'legacy operator'} · Version {rule.version || 1} · Regression examples: {(rule.positive_examples || []).length} match / {(rule.negative_examples || []).length} non-match</span>{safeReference(rule.source_reference) && <a href={safeReference(rule.source_reference)} target="_blank" rel="noreferrer">Review source</a>}</div><button type="button" className="btn-primary" disabled={!!reviewingRule} onClick={() => reviewRule(rule.rule_id)}>{reviewingRule === rule.rule_id ? <><Spinner size={14} /> Activating…</> : 'Run checks and activate'}</button></article>)}</div>}
-      </section>
-
       {/* Before/after summary */}
       {hasLoaded && totalBefore > 0 && (
         <section ref={summaryRef} tabIndex={-1} className="card training-progress" role="region" aria-label="Training review progress">
@@ -713,13 +670,17 @@ export default function TrainingView({ api, toast }) {
             )}
           </div>
           <p>
-            AI-drafted and manually labeled patterns stay inert until a different named reviewer approves them. Re-upload the configuration after approval to verify recognition.
+            AI-drafted and manually labeled patterns stay inert. A different named reviewer must approve them through the review API; this page does not activate rules. Re-upload the configuration after approval to verify recognition.
           </p>
           {mlStatus && <p className="field-help">
             ML: {mlStatus.has_sklearn ? `TF-IDF char 3-5 + KNN(k=${mlStatus.k}, cosine) — corpus ${mlStatus.corpus_size}, model ${mlStatus.model_exists ? 'ready' : 'training'}` : 'sklearn not installed — regex only fallback'} · Threshold 0.55 · Deterministic scorer remains authoritative, ML is advisory
           </p>}
         </section>
       )}
+      {sessionParam && <>
+        <div ref={xrayRef} className="page-section"><EvidencePanel key={`xray-${sessionParam}`} api={api} toast={toast} view="xray" /></div>
+        <div ref={fogRef} className="page-section"><EvidencePanel key={`fog-${sessionParam}`} api={api} toast={toast} view="fog" /></div>
+      </>}
     </div>
   )
 }

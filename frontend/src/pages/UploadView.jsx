@@ -5,6 +5,7 @@ import SceneHeader from '../components/SceneHeader'
 import WebsiteView from './WebsiteView'
 import { rememberSession } from '../utils/activeSession'
 import { announceActivity, createOperationId } from '../utils/activityStream'
+import { DROP_EVENT, takeDroppedFiles } from '../utils/dropStash'
 
 const VENDORS = ['Auto-detect', 'Cisco', 'Juniper', 'FortiOS', 'PAN-OS', 'SONiC', 'AWS', 'Generic']
 const SESSION_RE = /^[A-Za-z0-9_-]{1,64}$/
@@ -177,6 +178,26 @@ export default function UploadView({ api, toast }) {
   }
 
   const isBulk = inputMode === 'file' && files.length > 1
+
+  // Files dropped anywhere in the workspace land in the form for review.
+  const acceptDropRef = useRef(null)
+  useEffect(() => {
+    acceptDropRef.current = () => {
+      const dropped = takeDroppedFiles()
+      if (!dropped.length) return
+      if (loading || websiteBusy) { toast('Wait for the current collection to finish, then drop again.', 'info'); return }
+      changeInputMode('file')
+      setFiles(dropped)
+      if (dropped.length === 1) setDeviceId(deriveDeviceId(dropped[0].name))
+      toast(`${dropped.length} file${dropped.length === 1 ? '' : 's'} added. Review, then run the scan.`, 'info')
+    }
+  })
+  useEffect(() => {
+    const accept = () => acceptDropRef.current()
+    accept()
+    window.addEventListener(DROP_EVENT, accept)
+    return () => window.removeEventListener(DROP_EVENT, accept)
+  }, [])
 
   const deriveDeviceId = (fileName) => {
     // filename without extension, sanitized to DEVICE_RE-compatible
@@ -509,7 +530,7 @@ export default function UploadView({ api, toast }) {
         failCount,
       )
       if (successCount > 0) {
-        toast(`Bulk complete: ${successCount} succeeded, ${failCount} failed — see Session Devices`, 'info')
+        toast(`Bulk complete: ${successCount} succeeded, ${failCount} failed — see Systems`, 'info')
       }
       return
     }
@@ -910,11 +931,11 @@ export default function UploadView({ api, toast }) {
             <a href={`/results?session=${session.trim()}`} className="btn-primary">
               View detailed results {successResults.length > 0 ? `(${successResults.length} devices)` : ''}
             </a>
-            <a href={`/devices?session=${session.trim()}`} className="btn-secondary">Session devices</a>
+            <a href={`/systems?session=${session.trim()}`} className="btn-secondary">Session devices</a>
             <a href={`/training?session=${session.trim()}`} className="btn-secondary">Evidence review</a>
             <a href={`${api}/session/${encodeURIComponent(session.trim())}/audit-report/pdf`} className="btn-secondary" target="_blank" rel="noopener noreferrer">Download PDF</a>
           </div>
-          {isBulk && <p className="scan-note">All devices from this batch appear in <a href={`/devices?session=${session.trim()}`}>Session Devices</a>.</p>}
+          {isBulk && <p className="scan-note">All devices from this batch appear in <a href={`/systems?session=${session.trim()}`}>Systems</a>.</p>}
         </section>
       )}
     </div>

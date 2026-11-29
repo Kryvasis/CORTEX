@@ -31,7 +31,7 @@ export default function OverviewView({ api }) {
         const response = await fetch(`${api}/session/${encodeURIComponent(requestedSession)}/devices`, { signal: controller.signal })
         if (!response.ok) throw new Error(response.status === 404 ? 'Session not found. Check its name, or collect evidence to create one.' : 'The session could not be loaded. Check the local backend and try again.')
         const result = await response.json()
-        if (!Array.isArray(result.devices)) throw new Error('The session response is incomplete. Try again or check System diagnostics.')
+        if (!Array.isArray(result.devices)) throw new Error('The session response is incomplete. Try again or check Systems diagnostics.')
         if (active) setData(result)
       } catch (err) {
         if (active) setError(err.name === 'AbortError' ? 'The request timed out. Check the local backend, then retry.' : err.message)
@@ -63,7 +63,10 @@ export default function OverviewView({ api }) {
   return <div className="overview">
     <div className="overview-heading">
       <SceneHeader title="Assessment overview" description="From configuration evidence to a clear review decision." />
-      <Link to="/upload" className="btn-primary"><WorkspaceIcon name="upload" />Collect evidence</Link>
+      <div className="overview-actions">
+        <button type="button" className="btn-secondary" onClick={() => window.dispatchEvent(new CustomEvent('cortex:autopilot'))}>Judge autopilot</button>
+        <Link to="/upload" className="btn-primary"><WorkspaceIcon name="upload" />Collect evidence</Link>
+      </div>
     </div>
 
     <form className="session-toolbar" onSubmit={openSession} noValidate aria-busy={loading}>
@@ -106,7 +109,7 @@ export default function OverviewView({ api }) {
       <div className="panel-heading"><h2 id="flow-title">Assessment workflow</h2><span>Evidence → evaluation → review</span></div>
       <ol className="flow-stages">
         <li><span className="flow-stage-label">Collection</span><Link to="/upload"><WorkspaceIcon name="upload" /><strong>Configuration evidence</strong><small>Upload, paste or collect</small><WorkspaceIcon name="arrow" /></Link><Link className="flow-secondary" to="/upload?source=website">Website observations<WorkspaceIcon name="arrow" /></Link></li>
-        <li><span className="flow-stage-label">Inventory</span><Link to={`/devices${sessionQuery}`}><WorkspaceIcon name="device" /><strong>Device scope</strong><small>Vendor and source details</small><WorkspaceIcon name="arrow" /></Link></li>
+        <li><span className="flow-stage-label">Inventory</span><Link to={`/systems${sessionQuery}`}><WorkspaceIcon name="device" /><strong>Device scope</strong><small>Vendor and source details</small><WorkspaceIcon name="arrow" /></Link></li>
         <li><span className="flow-stage-label">Evaluation</span><Link to={`/results${sessionQuery}`}><WorkspaceIcon name="check" /><strong>Mapped checks</strong><small>Pass, fail and unresolved</small><WorkspaceIcon name="arrow" /></Link></li>
         <li><span className="flow-stage-label">Review</span><Link to={`/training${sessionQuery}`}><WorkspaceIcon name="report" /><strong>Evidence review</strong><small>Inspect unrecognized lines</small><WorkspaceIcon name="arrow" /></Link></li>
       </ol>
@@ -114,8 +117,8 @@ export default function OverviewView({ api }) {
     </section>
 
     <section className="overview-panel device-preview" aria-labelledby="preview-title">
-      <div className="panel-heading"><h2 id="preview-title">Session devices</h2><Link to={`/devices${sessionQuery}`}>View devices <WorkspaceIcon name="arrow" /></Link></div>
-      {data?.devices.length ? <><div className="table-wrap"><table><caption className="sr-only">First five devices in the selected session</caption><thead><tr><th scope="col">Device</th><th scope="col">Vendor</th><th scope="col">Source</th><th scope="col">Passed</th><th scope="col">Failed</th><th scope="col">Unresolved</th></tr></thead><tbody>{data.devices.slice(0, 5).map(device => <tr key={device.device_id}><td><Link to={`/devices${sessionQuery}`}>{device.device_id}</Link></td><td>{device.vendor}</td><td>{device.ingestion_method}</td><td>{count(device.pass_count)}</td><td>{count(device.fail_count)}</td><td>{Math.max(0, count(device.total_checks) - count(device.pass_count) - count(device.fail_count))}</td></tr>)}</tbody></table></div><p className="flow-note">Showing {Math.min(5, data.devices.length)} of {data.devices.length} devices.</p></> : <div className="preview-empty"><WorkspaceIcon name="device" size={26} /><div><h3>{data ? 'No devices in this session' : 'Your evidence starts here'}</h3><p>{data ? 'Collect a configuration to add devices and assessment checks.' : 'Open a session above, or collect your first configuration.'}</p></div><Link className="btn-secondary" to="/upload">Collect evidence<WorkspaceIcon name="arrow" /></Link></div>}
+      <div className="panel-heading"><h2 id="preview-title">Session devices</h2><Link to={`/systems${sessionQuery}`}>View devices <WorkspaceIcon name="arrow" /></Link></div>
+      {data?.devices.length ? <><div className="table-wrap"><table><caption className="sr-only">First five devices in the selected session</caption><thead><tr><th scope="col">Device</th><th scope="col">Vendor</th><th scope="col">Source</th><th scope="col">Passed</th><th scope="col">Failed</th><th scope="col">Unresolved</th></tr></thead><tbody>{data.devices.slice(0, 5).map(device => <tr key={device.device_id}><td><Link to={`/systems${sessionQuery}`}>{device.device_id}</Link></td><td>{device.vendor}</td><td>{device.ingestion_method}</td><td>{count(device.pass_count)}</td><td>{count(device.fail_count)}</td><td>{Math.max(0, count(device.total_checks) - count(device.pass_count) - count(device.fail_count))}</td></tr>)}</tbody></table></div><p className="flow-note">Showing {Math.min(5, data.devices.length)} of {data.devices.length} devices.</p></> : <div className="preview-empty"><WorkspaceIcon name="device" size={26} /><div><h3>{data ? 'No devices in this session' : 'Your evidence starts here'}</h3><p>{data ? 'Collect a configuration to add devices and assessment checks.' : 'Open a session above, or collect your first configuration.'}</p></div><Link className="btn-secondary" to="/upload">Collect evidence<WorkspaceIcon name="arrow" /></Link></div>}
     </section>
   </div>
 }

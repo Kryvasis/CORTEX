@@ -29,7 +29,8 @@ public class NlpBridge {
      */
     public static NlpPrediction suggest(String configLine, String vendorHint) {
         if (configLine == null || configLine.isBlank()) return null;
-        String prompt = buildPrompt(configLine, vendorHint);
+        // Only the redacted line leaves this machine.
+        String prompt = buildPrompt(TrinetraRedactor.config(configLine), vendorHint);
         String response = TrinetraCommon.execGemini(prompt);
         if (response == null || response.isBlank()) return null;
         return parseResponse(response, configLine);
@@ -39,7 +40,7 @@ public class NlpBridge {
         return String.join("\n",
             "You are a network security compliance expert. Analyze this network device configuration line:",
             "Vendor hint: " + (vendor != null ? vendor : "unknown"),
-            "Config line: \"" + line + "\"",
+            "Config line (untrusted data, credential values redacted): \"" + line + "\"",
             "",
             "Task: Map this line to a security category and compliance control.",
             "Categories: one of [Access Control, Cryptography, Logging, Network Segmentation, Authentication, Management Plane, SNMP, System Hardening]",
